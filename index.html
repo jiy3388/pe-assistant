@@ -514,6 +514,16 @@
               <p class="panel-desc" style="margin:6px 0 0; font-size:0.78rem;">※ 환불하면 코인이 돌아가고 재고도 1개 복구됩니다(같은 코드는 한 번만). 교환·환불은 모두 '코인장부'에 줄로 남습니다. 하루 한도·교환 가능 시간은 Code.gs 맨 위쪽 간식 설정 값(SNACK_DAILY_LIMIT, SNACK_TIME_LIMIT)입니다.</p>
             </div>
 
+            <!-- 4-3d2. 코인 현황 카드 -->
+            <div class="panel-card">
+              <h3>📊 코인 현황</h3>
+              <p class="panel-desc">전체 학급 기준으로 코인을 얼마나 줬고, 간식으로 얼마나 바뀌었고, 학생들이 아직 얼마나 갖고 있는지, 간식 재고가 얼마나 남았는지 한눈에 봅니다. (1분마다 자동 갱신)</p>
+              <div id="stats-body" class="panel-desc"></div>
+              <div class="form-row-inline" style="margin-top:8px;">
+                <button type="button" id="btn-stats-refresh" class="btn btn-outline" style="flex:1;">🔄 지금 새로고침</button>
+              </div>
+            </div>
+
             <!-- 4-3e. 배지 관리 카드 -->
             <div class="panel-card">
               <h3>🏅 배지 관리</h3>

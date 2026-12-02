@@ -1597,6 +1597,82 @@ async function printSnackQr(snack) {
   showQrOverlay(`${escapeHtmlSimple(snack.name)} 교환 QR`, card);
 }
 
+// ----------------------------------------------------------------------------
+// 6-8b. 건강 코인 4단계: 현황 (전체 학급 합계·구분별·학급별·간식 재고). 읽기 전용, 새로고침은 버튼 또는 1분 자동
+// ----------------------------------------------------------------------------
+let statsData = null;
+let statsBusy = false;
+
+async function pullStats() {
+  if (statsBusy || !coinEnabled()) return;
+  statsBusy = true;
+  try {
+    statsData = await studentSheetCall({ action: 'teacher_stats' });
+    renderStatsPanel();
+  } catch (e) {
+    const el = document.getElementById('stats-body');
+    if (el && !statsData) el.textContent = `⚠️ ${e.message}`;
+  } finally {
+    statsBusy = false;
+  }
+}
+
+function renderStatsPanel() {
+  const box = document.getElementById('stats-body');
+  if (!box) return;
+  if (!statsData) {
+    box.textContent = coinEnabled() ? '현황을 불러오는 중…' : '구글 시트 연동을 켜면 현황이 보입니다.';
+    return;
+  }
+  const d = statsData;
+  const t = d.total || {};
+  const esc = escapeHtmlSimple;
+  const tile = (label, val, sub) => `<div style="flex:1;min-width:92px;padding:8px 10px;border-radius:12px;background:#fff7e0;border:1px solid #f0d58a;text-align:center;">
+    <div style="font-size:.72rem;color:#7a5b00;font-weight:800;">${label}</div>
+    <div style="font-size:1.25rem;font-weight:900;">${val}</div>${sub ? `<div style="font-size:.7rem;color:#64748b;">${sub}</div>` : ''}</div>`;
+  const tiles = `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">
+    ${tile('🪙 발행한 코인', t.issued || 0, `오늘 +${t.todayIssued || 0}`)}
+    ${tile('🍪 교환에 쓴 코인', t.exchanged || 0, `${t.exchangeCount || 0}번 · 오늘 ${t.todayExchangeCount || 0}번`)}
+    ${tile('💰 아직 남은 코인', t.outstanding || 0, '학생들이 갖고 있는 합계')}
+    ${tile('🏅 준 배지', d.badges || 0, '')}</div>`;
+  const kinds = Object.keys(d.byKind || {})
+    .map((k) => `<span style="display:inline-block;margin:2px 4px 2px 0;padding:2px 8px;border-radius:999px;background:#eef6ee;border:1px solid #b7d9bf;font-size:.78rem;font-weight:800;">${esc(k)} ${d.byKind[k]}</span>`)
+    .join('');
+  const th = 'style="text-align:right;padding:3px 6px;"';
+  const cls = (d.classes || [])
+    .map((c) => `<tr><td style="padding:3px 6px;font-weight:800;">${esc(c.cls)}</td><td ${th}>${c.issued}</td><td ${th}>${c.exchanged}</td><td ${th}>${c.outstanding}</td><td ${th}>${c.withCoins}명</td></tr>`)
+    .join('');
+  const clsTable = cls
+    ? `<table style="width:100%;border-collapse:collapse;font-size:.8rem;"><thead><tr style="background:#f1f5f9;"><th style="text-align:left;padding:3px 6px;">학급</th><th ${th}>발행</th><th ${th}>교환</th><th ${th}>남은</th><th ${th}>코인 보유</th></tr></thead><tbody>${cls}</tbody></table>`
+    : '<div class="panel-desc">아직 코인 기록이 없습니다.</div>';
+  const snacks = (d.snacks || [])
+    .map((s) => {
+      const low = s.stock <= 0 ? '<b style="color:#c0392b;">품절</b>' : s.stock <= 3 ? `<b style="color:#d97706;">${s.stock}개 (곧 떨어져요)</b>` : `${s.stock}개`;
+      return `<tr><td style="padding:3px 6px;font-weight:800;">${esc(s.name)}</td><td ${th}>🪙${s.price}</td><td ${th}>${low}</td><td ${th}>${s.sold}개</td><td ${th}>${s.coins}</td></tr>`;
+    })
+    .join('');
+  const snackTable = snacks
+    ? `<table style="width:100%;border-collapse:collapse;font-size:.8rem;"><thead><tr style="background:#f1f5f9;"><th style="text-align:left;padding:3px 6px;">간식</th><th ${th}>가격</th><th ${th}>재고</th><th ${th}>나간 수</th><th ${th}>받은 코인</th></tr></thead><tbody>${snacks}</tbody></table>`
+    : '<div class="panel-desc">등록된 간식이 없습니다.</div>';
+  box.innerHTML = `${tiles}
+    <div style="font-weight:800;font-size:.8rem;">발행 내역(구분별)</div><div style="margin-bottom:8px;">${kinds || '<span class="panel-desc">없음</span>'}</div>
+    <div style="font-weight:800;font-size:.8rem;">학급별</div><div style="margin-bottom:8px;overflow-x:auto;">${clsTable}</div>
+    <div style="font-weight:800;font-size:.8rem;">간식 재고·교환</div><div style="overflow-x:auto;">${snackTable}</div>
+    <div class="panel-desc" style="margin-top:6px;font-size:.75rem;">기준 ${esc(d.today || '')} · 환불은 교환에서 빼서 계산합니다.</div>`;
+}
+
+function bindStatsEvents() {
+  document.getElementById('btn-stats-refresh')?.addEventListener('click', () => {
+    statsBusy = false;
+    pullStats();
+  });
+  renderStatsPanel();
+  setTimeout(pullStats, 5000);
+  setInterval(() => {
+    if (!document.hidden) pullStats();
+  }, 60000);
+}
+
 function bindSnackEvents() {
   const say = (t) => {
     const el = document.getElementById('snack-status');
@@ -2151,6 +2227,7 @@ function bindSettingsTransferEvents() {
   bindStudentQrEvents();
   bindCoinEvents();
   bindSnackEvents();
+  bindStatsEvents();
   bindBadgeEvents();
   bindNewYearEvents();
   const box = document.getElementById('transfer-code');
