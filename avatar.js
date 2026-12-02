@@ -39,6 +39,109 @@ const ACNH_SHIRT_PALETTE = [
   { bg: '#f3e8ff', bg2: '#d8b4fe', shirt: '#7209b7', accent: '#f72585', collar: '#ffffff', label: '드림 퍼플' }
 ];
 
+// ---------------------------------------------------------------------------
+// 🐾 동물 캐릭터 (종족 1~5). 사람(0)이면 기존 그대로, 동물이면 얼굴형 단계가 '털 색',
+//    머리 단계가 '무늬·귀 장식'으로 바뀐다. 저장값은 species 하나만 늘고 face/hair 칸을 그대로 쓴다.
+// ---------------------------------------------------------------------------
+const AVATAR_SPECIES = ['사람', '고양이', '강아지', '토끼', '곰', '여우'];
+const AVATAR_SPECIES_ICON = ['🧑', '🐱', '🐶', '🐰', '🐻', '🦊'];
+const ANIMAL_FUR = [
+  { base: '#ffd9a8', mid: '#f5a85a', shadow: '#c9702a', inner: '#ffb3b3', muzzle: '#fff4e0', label: '생강 오렌지' },
+  { base: '#ffffff', mid: '#f4f4f7', shadow: '#c7ccd6', inner: '#ffc9d4', muzzle: '#ffffff', label: '눈송이 흰색' },
+  { base: '#e9ecf2', mid: '#c3c9d6', shadow: '#8a93a6', inner: '#f5b5c4', muzzle: '#f7f8fb', label: '구름 회색' },
+  { base: '#c89a72', mid: '#a8744a', shadow: '#6f4727', inner: '#e8a79a', muzzle: '#ecd2b4', label: '초코 갈색' },
+  { base: '#6b7280', mid: '#3f4451', shadow: '#1f2229', inner: '#d98ba0', muzzle: '#8b92a1', label: '먹물 검정' }
+];
+const ANIMAL_DECOR_LABELS = ['이마 별 · 귀 리본', '점박이 볼 · 귀 꽃', '눈가 얼룩 · 금방울', '이마 줄무늬 · 별핀', '하트 무늬 · 하트핀'];
+// 귀 장식을 다는 자리(오른쪽 귀 기준)
+const ANIMAL_EAR_ANCHOR = { 1: [85, 24], 2: [99, 60], 3: [78, 20], 4: [90, 33], 5: [91, 22] };
+
+function buildAnimalParts_(sp, fur, decorIdx) {
+  const st = `stroke="${fur.shadow}" stroke-width="2" stroke-linejoin="round"`;
+  const muzzle = (cx, cy, rx, ry) => `<ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}" fill="${fur.muzzle}" opacity="0.95"/>`;
+  let ears = '';
+  let face = '';
+  let cheeks = '';
+
+  if (sp === 1) { // 고양이: 뾰족 귀 + 수염
+    ears = `
+      <polygon points="23,52 29,12 54,33" fill="${fur.base}" ${st}/><polygon points="29,44 32,23 45,34" fill="${fur.inner}"/>
+      <polygon points="97,52 91,12 66,33" fill="${fur.base}" ${st}/><polygon points="91,44 88,23 75,34" fill="${fur.inner}"/>`;
+    face = `<path d="M21,64 C19,40 38,32 60,32 C82,32 101,40 99,64 C99,85 81,96 60,96 C39,96 21,85 21,64 Z" fill="url(#skinGrad)" ${st}/>`;
+    cheeks = `${muzzle(60, 77, 13, 9)}
+      <g stroke="#5b4636" stroke-width="1.4" stroke-linecap="round" opacity="0.55">
+        <path d="M34,72 L13,67"/><path d="M34,76 L11,76"/><path d="M34,80 L14,86"/>
+        <path d="M86,72 L107,67"/><path d="M86,76 L109,76"/><path d="M86,80 L106,86"/>
+      </g>`;
+  } else if (sp === 2) { // 강아지: 늘어진 귀 + 큰 주둥이
+    ears = `
+      <ellipse cx="22" cy="56" rx="11" ry="25" transform="rotate(16 22 56)" fill="${fur.mid}" ${st}/>
+      <ellipse cx="98" cy="56" rx="11" ry="25" transform="rotate(-16 98 56)" fill="${fur.mid}" ${st}/>`;
+    face = `<path d="M24,62 C22,38 40,33 60,33 C80,33 98,38 96,62 C96,84 80,95 60,95 C40,95 24,84 24,62 Z" fill="url(#skinGrad)" ${st}/>`;
+    cheeks = muzzle(60, 78, 17, 12);
+  } else if (sp === 3) { // 토끼: 길쭉한 귀
+    ears = `
+      <ellipse cx="42" cy="22" rx="9.5" ry="26" transform="rotate(-8 42 22)" fill="${fur.base}" ${st}/><ellipse cx="42" cy="24" rx="4.6" ry="19" transform="rotate(-8 42 24)" fill="${fur.inner}"/>
+      <ellipse cx="78" cy="22" rx="9.5" ry="26" transform="rotate(8 78 22)" fill="${fur.base}" ${st}/><ellipse cx="78" cy="24" rx="4.6" ry="19" transform="rotate(8 78 24)" fill="${fur.inner}"/>`;
+    face = `<path d="M24,67 C22,43 40,37 60,37 C80,37 98,43 96,67 C96,86 80,96 60,96 C40,96 24,86 24,67 Z" fill="url(#skinGrad)" ${st}/>`;
+    cheeks = muzzle(60, 78, 12, 8);
+  } else if (sp === 4) { // 곰: 동글 귀 + 주둥이
+    ears = `
+      <circle cx="31" cy="37" r="12" fill="${fur.base}" ${st}/><circle cx="31" cy="37" r="6" fill="${fur.inner}"/>
+      <circle cx="89" cy="37" r="12" fill="${fur.base}" ${st}/><circle cx="89" cy="37" r="6" fill="${fur.inner}"/>`;
+    face = `<path d="M23,63 C21,39 39,33 60,33 C81,33 99,39 97,63 C97,85 81,96 60,96 C39,96 23,85 23,63 Z" fill="url(#skinGrad)" ${st}/>`;
+    cheeks = muzzle(60, 78, 16, 12);
+  } else { // 여우: 큰 뾰족 귀 + 뾰족 턱 + 하얀 볼털
+    ears = `
+      <polygon points="21,54 22,8 55,32" fill="${fur.mid}" ${st}/><polygon points="22,30 22,8 37,19" fill="#3a2a22"/><polygon points="29,44 30,22 45,33" fill="${fur.inner}"/>
+      <polygon points="99,54 98,8 65,32" fill="${fur.mid}" ${st}/><polygon points="98,30 98,8 83,19" fill="#3a2a22"/><polygon points="91,44 90,22 75,33" fill="${fur.inner}"/>`;
+    face = `<path d="M20,58 C22,40 40,34 60,34 C80,34 98,40 100,58 C98,76 80,88 60,99 C40,88 22,76 20,58 Z" fill="url(#skinGrad)" ${st}/>
+`;
+    cheeks = muzzle(60, 80, 9, 6.5);
+  }
+
+  // 무늬·귀 장식 (5가지)
+  const a = ANIMAL_EAR_ANCHOR[sp] || [88, 26];
+  const at = (inner) => `<g transform="translate(${a[0]},${a[1]})">${inner}</g>`;
+  const star = (cx, cy) => `<polygon points="${cx},${cy - 7} ${cx + 2},${cy - 2} ${cx + 7.5},${cy - 1.5} ${cx + 3.2},${cy + 2} ${cx + 4.6},${cy + 7.5} ${cx},${cy + 4.5} ${cx - 4.6},${cy + 7.5} ${cx - 3.2},${cy + 2} ${cx - 7.5},${cy - 1.5} ${cx - 2},${cy - 2}" fill="#fde047" stroke="#ca8a04" stroke-width="1" stroke-linejoin="round"/>`;
+  let decor = '';
+  if (decorIdx === 0) {
+    decor = star(60, 46) + at(`<polygon points="0,0 -10,-7 -10,7" fill="#ff4d6d" stroke="#800f2f" stroke-width="1.2"/><polygon points="0,0 10,-7 10,7" fill="#ff4d6d" stroke="#800f2f" stroke-width="1.2"/><circle r="3" fill="#ffbe0b" stroke="#800f2f" stroke-width="1"/>`);
+  } else if (decorIdx === 1) {
+    decor = `<g fill="${fur.shadow}" opacity="0.7"><circle cx="33" cy="70" r="1.5"/><circle cx="37" cy="73" r="1.5"/><circle cx="41" cy="70" r="1.5"/><circle cx="79" cy="70" r="1.5"/><circle cx="83" cy="73" r="1.5"/><circle cx="87" cy="70" r="1.5"/></g>`
+      + at(`<circle cx="-4.2" cy="0" r="3.6" fill="#ffb3c6" stroke="#fb6f92" stroke-width="1"/><circle cx="4.2" cy="0" r="3.6" fill="#ffb3c6" stroke="#fb6f92" stroke-width="1"/><circle cx="0" cy="-4.2" r="3.6" fill="#ffb3c6" stroke="#fb6f92" stroke-width="1"/><circle cx="0" cy="4.2" r="3.6" fill="#ffb3c6" stroke="#fb6f92" stroke-width="1"/><circle r="2.6" fill="#ffbe0b" stroke="#ca8a04" stroke-width="0.8"/>`);
+  } else if (decorIdx === 2) {
+    decor = `<ellipse cx="43" cy="60" rx="11.5" ry="10" transform="rotate(-20 43 60)" fill="${fur.shadow}" opacity="0.42"/><ellipse cx="77" cy="60" rx="11.5" ry="10" transform="rotate(20 77 60)" fill="${fur.shadow}" opacity="0.42"/>`
+      + at(`<circle r="5" fill="#facc15" stroke="#854d0e" stroke-width="1.3"/><path d="M-3.5,1 L3.5,1" stroke="#854d0e" stroke-width="1"/><circle cy="3" r="1" fill="#854d0e"/>`);
+  } else if (decorIdx === 3) {
+    decor = `<g stroke="${fur.shadow}" stroke-width="3" stroke-linecap="round" fill="none" opacity="0.75"><path d="M52,38 Q54,46 52,52"/><path d="M60,36 L60,50"/><path d="M68,38 Q66,46 68,52"/></g>`
+      + at(star(0, 0));
+  } else {
+    decor = `<path d="M60,53 C53,48 51,43 54.5,41 C57,39.8 59,41 60,43 C61,41 63,39.8 65.5,41 C69,43 67,48 60,53 Z" fill="#ff6b8b" stroke="#c9184a" stroke-width="1"/>`
+      + at(`<path d="M0,5 C-8,-1 -8,-7 -4,-8 C-2,-8.5 0,-7 0,-5.5 C0,-7 2,-8.5 4,-8 C8,-7 8,-1 0,5 Z" fill="#ff4d6d" stroke="#800f2f" stroke-width="1.1"/>`);
+  }
+  return { ears, face, cheeks, decor };
+}
+
+// 동물 코 5가지 (사람 코 대신 쓴다)
+const ANIMAL_NOSE_LABELS = ['까만 동글코', '하트코', '분홍 삼각코', '큼직 곰코', '반짝 점코'];
+function animalNoseSvg_(idx) {
+  const line = `<path d="M60,72 L60,76" stroke="#3a2a22" stroke-width="1.6" stroke-linecap="round" fill="none"/>`;
+  if (idx === 0) {
+    return `${line}<ellipse cx="60" cy="69" rx="6" ry="4.2" fill="#2b2320"/><ellipse cx="58" cy="67.6" rx="2" ry="1.1" fill="#ffffff" opacity="0.7"/>`;
+  }
+  if (idx === 1) {
+    return `${line}<path d="M60,74 C51,68 51,62 56,62 C58.5,62 60,63.6 60,65 C60,63.6 61.5,62 64,62 C69,62 69,68 60,74 Z" fill="#3a2a22"/><ellipse cx="56.6" cy="64.4" rx="1.6" ry="1" fill="#ffffff" opacity="0.6"/>`;
+  }
+  if (idx === 2) {
+    return `${line}<path d="M53.5,65.5 Q60,63 66.5,65.5 Q64,72 60,73 Q56,72 53.5,65.5 Z" fill="#ff7d94" stroke="#c9184a" stroke-width="1.2" stroke-linejoin="round"/><ellipse cx="57.5" cy="66.3" rx="1.6" ry="0.9" fill="#ffffff" opacity="0.7"/>`;
+  }
+  if (idx === 3) {
+    return `<ellipse cx="60" cy="70" rx="8" ry="5.6" fill="#3a2a22"/><ellipse cx="57" cy="68" rx="2.6" ry="1.4" fill="#ffffff" opacity="0.6"/><path d="M60,75 L60,78" stroke="#3a2a22" stroke-width="1.6" stroke-linecap="round"/>`;
+  }
+  return `${line}<circle cx="60" cy="69" r="3.6" fill="#ff8fa3" stroke="#c9184a" stroke-width="1"/><circle cx="58.8" cy="67.8" r="1.1" fill="#ffffff"/>`;
+}
+
 const AVATAR_STEPS_META = [
   {
     key: 'face',
@@ -148,7 +251,34 @@ const AVATAR_STEPS_META = [
   }
 ];
 // 게임 캐릭터 만들기처럼: 얼굴형만 있는 상태에서 시작해 눈 → 코 → 입 → 머리 → 의상 → 소품 순서로 하나씩 얹는다.
-const AVATAR_STEP_ORDER = ['face', 'eyes', 'nose', 'mouth', 'hair', 'outfit', 'acc'];
+AVATAR_STEPS_META.push({
+  key: 'species',
+  stepNum: 0,
+  title: '종족',
+  icon: '🐾',
+  options: AVATAR_SPECIES.map((label, idx) => ({ idx, label: `${AVATAR_SPECIES_ICON[idx]} ${label}` }))
+});
+const AVATAR_STEP_ORDER = ['species', 'face', 'eyes', 'nose', 'mouth', 'hair', 'outfit', 'acc'];
+
+// 종족이 동물이면 얼굴형·머리 단계의 이름과 선택지를 동물용으로 바꾼다.
+function getAvatarStepsFor(parts) {
+  const sp = Math.max(0, Math.min(5, Math.floor(Number(parts && parts.species)) || 0));
+  if (!sp) return AVATAR_STEPS_META;
+  return AVATAR_STEPS_META.map((m) => {
+    if (m.key === 'face') {
+      return { ...m, title: '털 색', icon: '🐾', palette: null, colorKey: null,
+        options: ANIMAL_FUR.map((c, idx) => ({ idx, label: c.label })) };
+    }
+    if (m.key === 'nose') {
+      return { ...m, title: '코', options: ANIMAL_NOSE_LABELS.map((label, idx) => ({ idx, label })) };
+    }
+    if (m.key === 'hair') {
+      return { ...m, title: '무늬 · 귀 장식', icon: '🎀', palette: null, colorKey: null,
+        options: ANIMAL_DECOR_LABELS.map((label, idx) => ({ idx, label })) };
+    }
+    return m;
+  });
+}
 AVATAR_STEPS_META.sort((a, b) => AVATAR_STEP_ORDER.indexOf(a.key) - AVATAR_STEP_ORDER.indexOf(b.key));
 AVATAR_STEPS_META.forEach((m, i) => {
   m.stepNum = i + 1;
@@ -158,6 +288,7 @@ const AVATAR_STEPS = AVATAR_STEPS_META;
 function getDefaultAvatarParts(seed = 1) {
   const s = Math.abs(Number(seed) || 1);
   return {
+    species: 0,
     face: s % 5,
     hair: (s * 2 + 1) % 5,
     eyes: (s + 2) % 5,
@@ -187,7 +318,9 @@ function buildAvatarSvgFromParts(parts = {}, opts = {}) {
   const o = Number(parts.outfit ?? 0) % 5;
   const a = Number(parts.acc ?? 0) % 5;
 
-  const skin = ACNH_SKIN_PALETTE[Number(parts.skinColor ?? 0) % ACNH_SKIN_PALETTE.length];
+  const sp = Math.max(0, Math.min(5, Math.floor(Number(parts.species)) || 0));
+  const fur = ANIMAL_FUR[f % ANIMAL_FUR.length];
+  const skin = sp > 0 ? fur : ACNH_SKIN_PALETTE[Number(parts.skinColor ?? 0) % ACNH_SKIN_PALETTE.length];
   const hair = ACNH_HAIR_PALETTE[Number(parts.hairColor ?? 0) % ACNH_HAIR_PALETTE.length];
   const eye = ACNH_EYE_PALETTE[Number(parts.eyeColor ?? 0) % ACNH_EYE_PALETTE.length];
   const theme = ACNH_SHIRT_PALETTE[Number(parts.shirtColor ?? 0) % ACNH_SHIRT_PALETTE.length];
@@ -252,7 +385,7 @@ function buildAvatarSvgFromParts(parts = {}, opts = {}) {
   }
 
   // 입체 양쪽 귀
-  const earsSvg = `
+  let earsSvg = `
     <circle cx="23" cy="64" r="8.5" fill="${skin.base}" stroke="${skin.shadow}" stroke-width="2"/>
     <circle cx="23" cy="64" r="4" fill="#f4978e" opacity="0.6"/>
     <circle cx="97" cy="64" r="8.5" fill="${skin.base}" stroke="${skin.shadow}" stroke-width="2"/>
@@ -653,6 +786,17 @@ function buildAvatarSvgFromParts(parts = {}, opts = {}) {
     `;
   }
 
+  // 동물이면 얼굴·귀를 동물 것으로 바꾸고 머리 단계는 무늬·귀 장식으로 쓴다.
+  if (sp > 0) {
+    noseSvg = animalNoseSvg_(n);
+    const an = buildAnimalParts_(sp, fur, h);
+    earsSvg = an.ears;
+    faceShapeSvg = an.face;
+    cheekDetailSvg = an.cheeks;
+    backHairSvg = '';
+    frontHairSvg = an.decor;
+  }
+
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120">
     <defs>
       <radialGradient id="skinGrad" cx="50%" cy="42%" r="58%">
@@ -705,13 +849,14 @@ function renderSequentialAvatarBuilder(containerEl, studentObj, onUpdateCallback
     studentObj._currentBuilderStep = 0;
   }
 
-  const totalSteps = AVATAR_STEPS_META.length;
+  const stepsMeta = getAvatarStepsFor(studentObj.avatarParts);
+  const totalSteps = stepsMeta.length;
   const maxStepIdx = totalSteps - 1;
   const stepIndex = Math.max(0, Math.min(maxStepIdx, studentObj._currentBuilderStep));
-  const currentMeta = AVATAR_STEPS_META[stepIndex];
+  const currentMeta = stepsMeta[stepIndex];
   const currentVal = Number(studentObj.avatarParts[currentMeta.key] ?? 0);
 
-  const stepTabsHtml = AVATAR_STEPS_META.map((meta, idx) => {
+  const stepTabsHtml = stepsMeta.map((meta, idx) => {
     const isActive = idx === stepIndex;
     const isDone = idx < stepIndex;
     return `
@@ -729,7 +874,8 @@ function renderSequentialAvatarBuilder(containerEl, studentObj, onUpdateCallback
   const optionsHtml = currentMeta.options
     .map((opt) => {
       const previewParts = { ...studentObj.avatarParts, [currentMeta.key]: opt.idx };
-      const previewSvg = buildAvatarSvgFromParts(previewParts, { stage: stepIndex });
+      // 종족 단계는 아무것도 안 그려진 빈 그림이 되지 않도록 완성 모습으로 미리 보여 준다
+      const previewSvg = buildAvatarSvgFromParts(previewParts, { stage: currentMeta.key === 'species' ? 99 : stepIndex });
       const isSelected = currentVal === opt.idx;
 
       return `
@@ -773,7 +919,7 @@ function renderSequentialAvatarBuilder(containerEl, studentObj, onUpdateCallback
     `;
   }
 
-  const liveSvg = buildAvatarSvgFromParts(studentObj.avatarParts, { stage: stepIndex });
+  const liveSvg = buildAvatarSvgFromParts(studentObj.avatarParts, { stage: currentMeta.key === 'species' ? 99 : stepIndex });
   containerEl.innerHTML = `
     <div class="builder-live" style="text-align:center; margin-bottom:8px;">
       <img src="${liveSvg}" alt="지금까지 만든 캐릭터" style="width:150px; height:150px; border-radius:24px; background:#eef6ee;">
@@ -782,7 +928,7 @@ function renderSequentialAvatarBuilder(containerEl, studentObj, onUpdateCallback
     <div class="builder-step-tabs">${stepTabsHtml}</div>
     <div class="builder-step-header">
       <span class="builder-step-title">
-        ${currentMeta.stepNum}/${totalSteps}단계 · ${currentMeta.icon} ${currentMeta.title} (5가지 개성 스타일 중 택1)
+        ${currentMeta.stepNum}/${totalSteps}단계 · ${currentMeta.icon} ${currentMeta.title} (${currentMeta.options.length}가지 중 택1)
       </span>
       <button type="button" class="btn btn-outline" style="min-height:34px; padding:0 10px; font-size:0.8rem;" data-builder-random="1">
         🎲 랜덤 개성 코디
@@ -803,7 +949,7 @@ function renderSequentialAvatarBuilder(containerEl, studentObj, onUpdateCallback
       ${
         stepIndex < maxStepIdx
           ? `<button type="button" class="btn btn-primary" style="min-height:44px; flex:1.5; background:#40916c; border-color:#1b4332;" data-builder-next="1">
-              다음 부위 (${AVATAR_STEPS_META[stepIndex + 1].title}) ▶
+              다음 부위 (${stepsMeta[stepIndex + 1].title}) ▶
             </button>`
           : `<button type="button" class="btn btn-accent" style="min-height:44px; flex:1.5;" data-builder-finish="1">
               ✨ 나만의 캐릭터 완성!
@@ -860,6 +1006,7 @@ function renderSequentialAvatarBuilder(containerEl, studentObj, onUpdateCallback
 
     if (e.target.closest('[data-builder-random]')) {
       studentObj.avatarParts = {
+        species: Number(studentObj.avatarParts.species) || 0,
         face: Math.floor(Math.random() * 5),
         hair: Math.floor(Math.random() * 5),
         eyes: Math.floor(Math.random() * 5),
