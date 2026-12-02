@@ -1359,21 +1359,52 @@ async function pullStudentProfiles() {
   if (!cls) return { registered: 0, applied: 0, requests: [] };
   const { students } = await studentSheetCall({ action: 'teacher_students', cls: studentClassKey(cls) });
   let applied = 0;
+  let changed = false;
   const requests = [];
   students.forEach((p) => {
     const std = cls.students.find((s) => s.number === p.number);
     if (!std) return;
     if (p.avatarParts && typeof p.avatarParts.face === 'number') {
-      std.avatarParts = p.avatarParts;
-      std.avatar = buildAvatarSvgFromParts(std.avatarParts);
       applied += 1;
+      if (JSON.stringify(std.avatarParts) !== JSON.stringify(p.avatarParts)) {
+        std.avatarParts = p.avatarParts;
+        std.avatar = buildAvatarSvgFromParts(std.avatarParts);
+        changed = true;
+      }
     }
-    if (p.nickname && !cls.students.some((o) => o !== std && o.nickname === p.nickname)) std.nickname = p.nickname;
+    if (p.nickname && std.nickname !== p.nickname && !cls.students.some((o) => o !== std && o.nickname === p.nickname)) {
+      std.nickname = p.nickname;
+      changed = true;
+    }
     if (p.request) requests.push({ number: p.number, nickname: p.nickname, request: p.request });
   });
-  saveState(false);
-  renderAll();
-  return { registered: students.filter((p) => p.registered).length, applied, requests };
+  if (changed) {
+    saveState(false);
+    renderAll();
+  }
+  return { registered: students.filter((p) => p.registered).length, applied, changed, requests };
+}
+
+// 시트 연동이 켜져 있으면 1분마다(그리고 앱을 열 때) 현재 학급의 학생 설정을 조용히 가져온다.
+let studentAutoPullBusy = false;
+let studentRequestToastKey = '';
+async function autoPullStudents() {
+  const cfg = getSheetCfg();
+  if (studentAutoPullBusy || !cfg.enabled || !isValidSheetUrl(cfg.url) || !cfg.token) return;
+  if (document.hidden || state.kioskLocked) return;
+  studentAutoPullBusy = true;
+  try {
+    const r = await pullStudentProfiles();
+    renderStudentRequests(r.requests);
+    if (r.changed) showToast('📱 학생이 꾸민 캐릭터·닉네임을 반영했습니다.');
+    const key = r.requests.map((x) => `${x.number}:${x.request}`).join(',');
+    if (key && key !== studentRequestToastKey) showToast(`📱 닉네임 변경 요청 ${r.requests.length}건이 있어요. (설정 탭에서 승인)`);
+    studentRequestToastKey = key;
+  } catch (e) {
+    /* 조용히 무시: 오프라인이면 다음 주기에 다시 시도 */
+  } finally {
+    studentAutoPullBusy = false;
+  }
 }
 
 function renderStudentRequests(requests) {
@@ -1399,6 +1430,11 @@ function escapeHtmlSimple(s) {
 }
 
 function bindStudentQrEvents() {
+  setTimeout(autoPullStudents, 4000);
+  setInterval(autoPullStudents, 60000);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) autoPullStudents();
+  });
   const msg = document.getElementById('student-qr-status');
   const say = (t) => {
     if (msg) msg.textContent = t;
