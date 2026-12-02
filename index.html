@@ -1,0 +1,846 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>체육 스마트 수업 운영 비서 (PE Smart Class Assistant)</title>
+  <link rel="stylesheet" href="style.css">
+  <!-- 엑셀(.xlsx) 입출력을 위한 경량 라이브러리 (오프라인 폴백 내장) -->
+  <script src="xlsx.full.min.js"></script>
+  <script>
+    // 로컬 파일이 없을 때만 CDN으로 대체 (인터넷 없이도 엑셀 가능하도록 같은 폴더에 xlsx.full.min.js 함께 보관)
+    if (typeof window.XLSX === 'undefined') {
+      document.write('<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"><\/script>');
+    }
+  </script>
+</head>
+<body>
+  <div id="teacher-app" class="app-shell">
+    <!-- 상단 슬림 고정 헤더 -->
+    <header class="app-header">
+      <div class="brand-and-class">
+        <div class="brand">
+          <div class="brand-icon">🍃</div>
+          <div>
+            <h1 class="brand-title">PE Smart Class Assistant</h1>
+            <p class="brand-subtitle">여학교 스마트 체육 수업 운영 비서</p>
+          </div>
+        </div>
+
+        <!-- 다중 학년/학급 빠른 선택 드롭다운 -->
+        <div class="class-switcher">
+          <label for="header-class-select" class="class-switcher-label">🏫 학급</label>
+          <select id="header-class-select" class="class-select-dropdown"></select>
+        </div>
+      </div>
+
+      <!-- 상단 5개 네비게이션 탭 -->
+      <nav class="main-nav" role="tablist">
+        <button class="nav-tab active" data-tab="tab-attendance" role="tab" aria-selected="true">
+          <span class="tab-num">1</span>
+          <span class="tab-label">출결 · 팀 매칭</span>
+        </button>
+        <button class="nav-tab" data-tab="tab-records" role="tab" aria-selected="false">
+          <span class="tab-num">2</span>
+          <span class="tab-label">수행평가 · PAPS</span>
+        </button>
+        <button class="nav-tab" data-tab="tab-student-portal" role="tab" aria-selected="false">
+          <span class="tab-num">3</span>
+          <span class="tab-label">🎨 캐릭터 공방 · 키오스크</span>
+        </button>
+        <button class="nav-tab" data-tab="tab-settings" role="tab" aria-selected="false">
+          <span class="tab-num">4</span>
+          <span class="tab-label">학급 설정 · 엑셀</span>
+        </button>
+        <button class="nav-tab" data-tab="tab-league" role="tab" aria-selected="false">
+          <span class="tab-num">5</span>
+          <span class="tab-label">🏆 리그전 · 대회</span>
+        </button>
+      </nav>
+
+      <div class="header-status">
+        <button type="button" id="btn-header-kiosk-lock" class="btn btn-compact kiosk-lock-header-btn" title="학생들에게 태블릿을 줄 때 교사용 탭을 잠급니다">
+          🔒 학생 키오스크 잠금
+        </button>
+        <span id="now-period-badge" class="save-badge" title="나이스 시간표 기준 현재 교시">🕘 시간표 미연동</span>
+        <span id="save-indicator" class="save-badge">✔ 자동저장됨</span>
+      </div>
+    </header>
+
+    <main class="app-main">
+      <!-- ================================================================= -->
+      <!-- [탭 1] 출결 체크 + 스마트 파트너·팀 매칭 통합 (무스크롤 한 화면 100% Fit) -->
+      <!-- ================================================================= -->
+      <section id="tab-attendance" class="tab-panel active viewport-fit-panel">
+        <div class="toolbar-card compact-toolbar tab1-unified-toolbar">
+          <!-- 좌측: 1번 탭 메인 뷰 전환 스위치 -->
+          <div class="segmented-control" id="tab1-view-switch">
+            <button type="button" class="seg-btn active" data-tab1-view="attendance">📋 출결 체크</button>
+            <button type="button" class="seg-btn" data-tab1-view="matching">🏆 파트너 · 팀 매칭</button>
+          </div>
+
+          <!-- [뷰 1 컨트롤] 출결 뷰 컨트롤 (#tab1-attendance-controls) -->
+          <div id="tab1-attendance-controls" class="tab1-controls-group">
+            <div class="summary-chips">
+              <div class="stat-chip total">
+                <span class="stat-label">총원</span>
+                <strong id="stat-total" class="stat-value">24</strong>
+              </div>
+              <div class="stat-chip present">
+                <span class="stat-label">출석</span>
+                <strong id="stat-present" class="stat-value">24</strong>
+              </div>
+              <div class="stat-chip patient">
+                <span class="stat-label">견학/환자</span>
+                <strong id="stat-patient" class="stat-value">0</strong>
+              </div>
+              <div class="stat-chip absent">
+                <span class="stat-label">결석</span>
+                <strong id="stat-absent" class="stat-value">0</strong>
+              </div>
+            </div>
+
+            <!-- 우리 반 체육부장 & 교구 도우미 상단 고정 요약 -->
+            <div class="role-summary-box">
+              <div class="role-chip leader-chip">
+                <span>👑 체육부장:</span>
+                <strong id="summary-leaders">미지정</strong>
+              </div>
+              <div class="role-chip equip-chip">
+                <span>🏀 교구도우미:</span>
+                <strong id="summary-equip-helpers">미지정</strong>
+              </div>
+            </div>
+          </div>
+
+          <!-- [뷰 2 컨트롤] 팀 매칭 뷰 컨트롤 (#tab1-matching-controls, 기본 hidden) -->
+          <div id="tab1-matching-controls" class="tab1-controls-group matching-controls" hidden>
+            <div class="match-toolbar-left">
+              <div class="control-group-inline">
+                <span class="control-title">매칭</span>
+                <div class="segmented-control" id="match-mode-group">
+                  <button type="button" class="seg-btn active" data-mode="pair">🤝 2인 1조</button>
+                  <button type="button" class="seg-btn" data-mode="size">👥 몇 명씩</button>
+                  <button type="button" class="seg-btn" data-mode="team">🏆 몇 개 팀</button>
+                </div>
+              </div>
+
+              <!-- 모둠당 인원수 선택 (몇 명씩) -->
+              <div class="control-group-inline" id="group-size-control" style="display: none;">
+                <span class="control-title">인원</span>
+                <div class="segmented-control" id="group-size-buttons">
+                  <button type="button" class="seg-btn" data-size="3">3명씩</button>
+                  <button type="button" class="seg-btn active" data-size="4">4명씩</button>
+                  <button type="button" class="seg-btn" data-size="5">5명씩</button>
+                  <button type="button" class="seg-btn" data-size="6">6명씩</button>
+                </div>
+              </div>
+
+              <!-- 팀 개수 선택 (몇 팀) -->
+              <div class="control-group-inline" id="team-count-group" style="display: none;">
+                <span class="control-title">팀 수</span>
+                <div class="segmented-control" id="team-count-buttons">
+                  <button type="button" class="seg-btn" data-count="2">2팀</button>
+                  <button type="button" class="seg-btn" data-count="3">3팀</button>
+                  <button type="button" class="seg-btn active" data-count="4">4팀</button>
+                  <button type="button" class="seg-btn" data-count="5">5팀</button>
+                  <button type="button" class="seg-btn" data-count="6">6팀</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 1번 탭 본문 영역 1: 출결 그리드 뷰 -->
+        <div id="tab1-attendance-body" class="tab1-subbody">
+          <div id="attendance-grid" class="attendance-grid"></div>
+        </div>
+
+        <!-- 1번 탭 본문 영역 2: 팀 매칭 보드 뷰 (hidden) -->
+        <div id="tab1-matching-body" class="tab1-subbody" hidden>
+          <div class="matching-subbar">
+            <div class="matching-subbar-left">
+              <span id="matching-summary-text" class="matching-summary-text">🤝 2인 1조 파트너 매칭 결과 (참여 선수 24명)</span>
+              <span id="matching-strategy-badge" class="match-strategy-badge mode-random">🎲 랜덤 매칭</span>
+            </div>
+            <div class="matching-subbar-actions">
+              <button type="button" id="btn-open-criteria-modal" class="btn btn-outline btn-compact">⚖️ 배정 기준 (<span id="criteria-count-label">1</span>)</button>
+              <button type="button" id="btn-open-separate-modal" class="btn btn-outline btn-compact">🚫 팀 분리 (<span id="separate-count-label">0</span>)</button>
+              <button type="button" id="btn-save-team-preset" class="btn btn-outline btn-compact">💾 팀 저장</button>
+              <button type="button" id="btn-load-team-preset" class="btn btn-outline btn-compact">📂 팀 불러오기 (<span id="saved-team-count-label">0</span>)</button>
+              <button type="button" id="btn-balance-match" class="btn btn-balance btn-compact">⚖️ 밸런스 매칭</button>
+              <button type="button" id="btn-run-match" class="btn btn-primary btn-compact" data-shuffle-match="true">🎲 랜덤 매칭</button>
+            </div>
+          </div>
+          <div id="matching-board" class="matching-board"></div>
+          <div id="matching-unassigned" class="unassigned-bar"></div>
+        </div>
+      </section>
+
+      <!-- ================================================================= -->
+      <!-- [탭 2] 수행평가 & PAPS 기록실 (여고생 학년별·종목별 기준표 탑재) -->
+      <!-- ================================================================= -->
+      <section id="tab-records" class="tab-panel">
+        <div class="toolbar-card records-toolbar">
+          <div class="segmented-control" id="record-subtab-group">
+            <button type="button" class="seg-btn active" data-subtab="assessment">🎯 수행평가 종목별 입력</button>
+            <button type="button" class="seg-btn" data-subtab="all-assessments">📊 전체 수행평가 한눈에 조회</button>
+            <button type="button" class="seg-btn" data-subtab="paps">⏱️ PAPS 측정 & 여학생 기준표</button>
+          </div>
+
+          <div id="assessment-controls" class="assessment-controls">
+            <select id="select-assessment-event" class="input-select"></select>
+            <div class="add-event-inline">
+              <input type="text" id="input-new-event" class="input-text" placeholder="새 수행평가 종목명 입력">
+              <button id="btn-add-event" class="btn btn-outline">+ 종목 추가</button>
+              <button type="button" id="btn-delete-event" class="btn btn-danger-outline" data-delete-eval="">🗑️ 종목 삭제</button>
+            </div>
+          </div>
+
+          <div class="filter-toggle-wrap">
+            <button id="btn-filter-untested" class="btn btn-toggle" aria-pressed="false">
+              🔍 미응시/결시자만 보기 <span id="untested-count-pill" class="pill-mini">0</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 서브뷰 1: 수행평가 종목별 입력 -->
+        <div id="subview-assessment" class="subview active">
+          <div class="table-container">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th style="width: 80px;">학번</th>
+                  <th style="width: 260px;">캐릭터 / 이름 / 역할 / 출결</th>
+                  <th style="width: 260px;">현장 카운터 (성공 횟수 / 점수)</th>
+                  <th>평가 메모 (특이사항)</th>
+                </tr>
+              </thead>
+              <tbody id="assessment-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 서브뷰 2: 전체 수행평가 한눈에 조회 -->
+        <div id="subview-all-assessments" class="subview">
+          <div class="all-assessments-summary-card">
+            <div class="all-assessments-header-left">
+              <h3>📊 우리 반 전체 수행평가 종목 한눈에 조회</h3>
+              <p class="panel-desc" style="margin-bottom:0;">
+                현재 학급에 등록된 모든 수행평가 종목의 개인별 점수와 합계·평균, 미응시 여부를 한 화면에서 비교합니다.
+              </p>
+            </div>
+            <div class="all-assessments-badges">
+              <span class="count-pill" id="all-eval-event-count-badge">등록 종목 2개</span>
+            </div>
+          </div>
+          <div class="table-container">
+            <table class="data-table all-assessments-table">
+              <thead id="all-assessments-thead"></thead>
+              <tbody id="all-assessments-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 서브뷰 2: PAPS 측정 기록 + 고등학교 여학생 학년별·종목별 기준표 -->
+        <div id="subview-paps" class="subview">
+          <!-- 고등학교 여학생 학년별·종목별 PAPS 등급 기준표 보드 -->
+          <div class="paps-standard-card">
+            <div class="paps-standard-header">
+              <div>
+                <h3>📊 고등학교 여학생 학년별 · 종목별 PAPS 등급 기준표</h3>
+                <p id="paps-current-grade-notice" class="panel-desc" style="margin-bottom:0;">
+                  현재 선택 학급(<strong>1학년</strong>)의 여학생 기준표가 아래 학생 기록 판정에 자동 적용 중입니다.
+                </p>
+              </div>
+              <div class="paps-standard-controls">
+                <div class="segmented-control" id="paps-std-grade-tabs">
+                  <button type="button" class="seg-btn active" data-std-grade="all">전체 학년 비교 (고1·고2·고3)</button>
+                  <button type="button" class="seg-btn" data-std-grade="1">고1 여학생</button>
+                  <button type="button" class="seg-btn" data-std-grade="2">고2 여학생</button>
+                  <button type="button" class="seg-btn" data-std-grade="3">고3 여학생</button>
+                </div>
+                <button type="button" id="btn-toggle-paps-standard" class="btn btn-outline" style="min-height:42px; padding:0 12px;">
+                  ▲ 기준표 접기
+                </button>
+              </div>
+            </div>
+
+            <div id="paps-standard-body" class="paps-standard-body"></div>
+          </div>
+
+          <div class="table-container">
+            <table class="data-table paps-table">
+              <thead>
+                <tr>
+                  <th style="width: 70px;">학번</th>
+                  <th style="width: 210px;">캐릭터 / 이름 / 상태</th>
+                  <th>왕복오래달리기 (회)<br><small>심폐지구력</small></th>
+                  <th>앉아윗몸앞으로굽히기 (cm)<br><small>유연성</small></th>
+                  <th>악력 (kg)<br><small>근력·근지구력</small></th>
+                  <th>제자리멀리뛰기 (cm)<br><small>순발력</small></th>
+                  <th>50m 달리기 (초)<br><small>순발력(선택)</small></th>
+                  <th style="width: 115px;">종합 예상</th>
+                </tr>
+              </thead>
+              <tbody id="paps-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================= -->
+      <!-- [탭 4] 🎨 캐릭터 공방 & 학생 개인 PIN 보안 키오스크 -->
+      <!-- ================================================================= -->
+      <section id="tab-student-portal" class="tab-panel">
+        <div class="toolbar-card acnh-banner-card">
+          <div style="display:flex; align-items:center; gap:14px;">
+            <div class="acnh-leaf-badge">🎨</div>
+            <div>
+              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <h2 style="font-size:1.18rem; font-weight:900; color:#1b4332;">🎨 캐릭터 공방 & 내 성적·PAPS 조회 키오스크</h2>
+                <span id="kiosk-mode-status-pill" class="kiosk-status-pill unlocked">🔓 교사 관리 모드</span>
+              </div>
+              <p style="font-size:0.88rem; color:#2d6a4f; font-weight:700; margin-top:2px;">
+                본인 카드를 터치하고 <strong>나만의 4자리 비밀번호(PIN)</strong>를 입력하면 <strong>내 캐릭터 꾸미기</strong>와 <strong>내 수행평가·PAPS 등급 및 여학생 기준표 조회</strong>가 가능합니다! (타 학생 열람·점수 수정 불가)
+              </p>
+            </div>
+          </div>
+          <div class="toolbar-actions" style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" id="btn-kiosk-lock-banner" class="btn btn-primary" style="background:#0f766e; border-color:#115e59;">
+              🔒 학생 키오스크 전용 잠금 켜기
+            </button>
+            <button type="button" id="btn-randomize-all-avatars" class="btn btn-outline teacher-only-control">
+              🎲 우리 반 캐릭터 전체 랜덤 코디
+            </button>
+          </div>
+        </div>
+
+        <div id="student-portal-grid" class="portal-grid"></div>
+      </section>
+
+      <!-- ================================================================= -->
+      <!-- [탭 5] 학급 설정 · 다중 학급 관리 · 체육부장/교구도우미 · PIN 보안 · 엑셀 입출력 -->
+      <!-- ================================================================= -->
+      <section id="tab-settings" class="tab-panel">
+        <div class="settings-grid">
+          <div class="settings-side">
+            <!-- 1. 다중 학년/학급 관리 카드 -->
+            <div class="panel-card">
+              <h3>🏫 다중 학년 · 학급 관리</h3>
+              <p class="panel-desc">여러 학년(1~3학년)과 반을 추가하고 전환하며 수업 데이터와 학년별 PAPS 기준을 각각 관리합니다.</p>
+              <form id="form-add-class" class="student-form">
+                <div class="form-row-inline">
+                  <input type="number" id="new-class-grade" class="input-text" min="1" max="3" value="1" style="width:85px;" required>
+                  <span style="font-weight:800;">학년</span>
+                  <input type="number" id="new-class-num" class="input-text" min="0" max="30" placeholder="반" style="width:85px;" required>
+                  <span style="font-weight:800;" title="0 = 반 번호가 없는 선택과목(예: 체육탐구)">반</span>
+                  <button type="submit" class="btn btn-primary">+ 학급 추가</button>
+                </div>
+              </form>
+              <div id="class-manage-list" class="class-manage-list"></div>
+              <button type="button" id="btn-delete-class" class="btn btn-danger-outline btn-block" style="margin-top:8px;">
+                🗑️ 현재 선택 학급 삭제
+              </button>
+            </div>
+
+            <!-- 2. 키오스크 보안 & 비밀번호(PIN) 관리 카드 -->
+            <div class="panel-card">
+              <h3>🔐 학생 키오스크 보안 & PIN 관리</h3>
+              <p class="panel-desc">
+                학생 키오스크 잠금 해제용 <strong>교사 PIN(기본 <code>0000</code>)</strong>을 설정하고, 비밀번호를 분실한 학생의 PIN을 초기화합니다.
+              </p>
+              <div class="form-row-inline" style="margin-bottom:10px;">
+                <label for="input-teacher-pin" style="font-weight:800; font-size:0.86rem; white-space:nowrap;">교사 잠금해제 PIN</label>
+                <input type="password" id="input-teacher-pin" class="input-text" maxlength="4" pattern="\d{4}" inputmode="numeric" placeholder="4자리 숫자 (예: 0000)" style="flex:1; text-align:center; letter-spacing:4px; font-weight:900;">
+                <button type="button" id="btn-save-teacher-pin" class="btn btn-primary">저장</button>
+              </div>
+              <button type="button" id="btn-reset-all-student-pins" class="btn btn-outline btn-block">
+                🔑 현재 학급 학생 PIN 전체 초기화
+              </button>
+            </div>
+
+            <!-- 3. 학생 명단 파일(엑셀/CSV) 일괄 업로드 카드 -->
+            <div class="panel-card">
+              <h3>📂 학생 명단 파일 일괄 등록</h3>
+              <p class="panel-desc">엑셀(<code>.xlsx</code>, <code>.xls</code>) 또는 <code>.csv</code>, <code>.txt</code> 파일을 올려 한꺼번에 학생 명단을 업데이트합니다.</p>
+
+              <div class="segmented-control" id="bulk-import-mode" style="width:100%; margin-bottom:10px;">
+                <button type="button" class="seg-btn active" data-mode="replace" style="flex:1;">기존 명단 덮어쓰기</button>
+                <button type="button" class="seg-btn" data-mode="append" style="flex:1;">기존 명단 뒤에 추가</button>
+              </div>
+
+              <label class="btn btn-primary btn-block" style="margin-bottom:8px;">
+                📁 명단 파일 선택 (.xlsx / .csv / .txt)
+                <input type="file" id="input-roster-file" accept=".xlsx,.xls,.csv,.txt" hidden>
+              </label>
+
+              <button type="button" id="btn-download-template" class="btn btn-outline btn-block" style="margin-bottom:12px;">
+                📄 학생 명단 업로드용 엑셀 양식 다운로드
+              </button>
+
+              <div class="form-row">
+                <label>또는 엑셀에서 [학번, 이름] 복사해 붙여넣기</label>
+                <textarea id="textarea-bulk-roster" class="input-textarea" rows="3" placeholder="예시:&#10;1 학생01&#10;2 학생02&#10;3 학생03"></textarea>
+                <button type="button" id="btn-parse-textarea" class="btn btn-outline btn-block">붙여넣은 명단 일괄 반영</button>
+              </div>
+            </div>
+
+            <!-- 4. 개별 학생 추가 카드 -->
+            <div class="panel-card">
+              <h3>➕ 개별 학생 추가</h3>
+              <form id="form-add-student" class="student-form">
+                <div class="form-row-inline">
+                  <input type="number" id="new-std-number" class="input-text" min="1" max="99" placeholder="번호" style="width:95px;" required>
+                  <input type="text" id="new-std-name" class="input-text" placeholder="학생 이름 입력" style="flex:1;" required>
+                  <button type="submit" class="btn btn-primary">추가</button>
+                </div>
+              </form>
+            </div>
+
+            <!-- 4-2. 전체 백업/복원 카드 -->
+            <div class="panel-card">
+              <h3>💾 전체 백업 · 복원</h3>
+              <p class="panel-desc">이 앱의 데이터는 <strong>이 브라우저 안에만</strong> 저장됩니다. 캐시 삭제·기기 교체에 대비해 학생 명단, 출결, 수행평가, PAPS, 팀, 대회 기록을 파일(.json)로 보관하세요.</p>
+              <p id="backup-last-label" class="panel-desc" style="font-weight:800;">마지막 백업 확인 중…</p>
+              <button type="button" id="btn-backup-export" class="btn btn-primary btn-block" style="margin-bottom:8px;">💾 전체 백업 파일 내려받기</button>
+              <button type="button" id="btn-backup-import" class="btn btn-outline btn-block">📂 백업 파일로 복원 (교사 PIN 필요)</button>
+              <input type="file" id="input-backup-file" accept=".json,application/json" hidden>
+              <p class="panel-desc" style="margin:8px 0 0; font-size:0.78rem;">※ 백업 파일에는 학생 이름과 PIN이 들어 있으니 개인 PC·안전한 저장소에만 보관하세요.</p>
+            </div>
+
+            <!-- 4-2b. 나이스 시간표 연동 카드 -->
+            <div class="panel-card">
+              <h3>📅 나이스 시간표 연동</h3>
+              <p class="panel-desc">나이스 교육정보개방포털(open.neis.go.kr) 오픈API로 <strong>체육 수업 시간</strong>을 가져옵니다. 현재 시각의 교시와 학급을 자동으로 선택하고, 시트 기록에 요일·교시를 붙입니다. 인증키는 포털에서 무료 발급(로그인 필요)받아 입력하세요.</p>
+              <div class="form-row-inline" style="margin-bottom:8px;">
+                <input type="text" id="tt-school-name" class="input-text" placeholder="학교 이름" style="flex:1;">
+                <button type="button" id="btn-tt-find-school" class="btn btn-outline">학교 찾기</button>
+              </div>
+              <input type="password" id="tt-api-key" class="input-text" placeholder="나이스 오픈API 인증키" style="width:100%; margin-bottom:8px;" autocomplete="off">
+              <input type="text" id="tt-keywords" class="input-text" placeholder="체육 과목 키워드 (쉼표 구분)" style="width:100%; margin-bottom:8px;">
+              <input type="text" id="tt-period-times" class="input-text" placeholder="교시별 시각 (예: 08:40-09:30,09:40-10:30,...)" style="width:100%; margin-bottom:8px;">
+              <button type="button" id="btn-tt-fetch" class="btn btn-primary btn-block">시간표 불러오기 (이번 주 + 다음 주)</button>
+              <p id="tt-status" class="panel-desc" style="margin:8px 0 0; font-size:0.8rem; font-weight:800;">시간표 미연동</p>
+              <pre id="tt-preview" class="panel-desc" style="margin:4px 0 0; font-size:0.78rem; white-space:pre-wrap;"></pre>
+              <p class="panel-desc" style="margin:4px 0 0; font-size:0.78rem;">※ 이 앱에 등록된 학급(학년·반)의 체육 수업만 가져옵니다. 인증키는 이 브라우저에만 저장되며 백업 파일에는 들어가지 않습니다.</p>
+            </div>
+
+            <!-- 4-3. 구글 시트 출석 자동 전송 카드 -->
+            <div class="panel-card">
+              <h3>📤 구글 시트 출석 자동 전송</h3>
+              <p class="panel-desc">출결을 바꾸면 3초 뒤 <strong>학급·번호·닉네임·상태</strong>만 구글 시트로 보냅니다. <strong>실명은 전송되지 않습니다.</strong> (설정 방법: sheet-sync/README.md)</p>
+              <label class="panel-desc" style="display:flex; gap:8px; align-items:center; font-weight:800;">
+                <input type="checkbox" id="sheet-sync-enabled"> 자동 전송 사용
+              </label>
+              <input type="url" id="sheet-sync-url" class="input-text" placeholder="Apps Script 웹앱 URL (https://script.google.com/macros/s/.../exec)" style="width:100%; margin-bottom:8px;">
+              <input type="password" id="sheet-sync-token" class="input-text" placeholder="전송 토큰 (Code.gs의 TOKEN과 동일)" style="width:100%; margin-bottom:8px;" autocomplete="off">
+              <button type="button" id="btn-sheet-sync-now" class="btn btn-primary btn-block">지금 전송 (현재 학급)</button>
+              <p id="sheet-sync-status" class="panel-desc" style="margin:8px 0 0; font-size:0.8rem; font-weight:800;">전송 안 함</p>
+              <p class="panel-desc" style="margin:4px 0 0; font-size:0.78rem;">※ URL·토큰은 이 브라우저에만 저장되며 백업 파일에는 들어가지 않습니다.</p>
+            </div>
+
+            <!-- 4-4. 기기 간 설정 옮기기 카드 -->
+            <div class="panel-card">
+              <h3>📲 다른 기기로 설정 옮기기</h3>
+              <p class="panel-desc">학급 목록, 나이스 설정·인증키, 구글 시트 URL·토큰을 <strong>설정 코드</strong> 한 줄로 옮깁니다. 학생 명단과 출결 기록은 포함되지 않습니다.</p>
+              <textarea id="transfer-code" class="input-textarea" rows="3" placeholder="여기에 설정 코드(PEA1:...)가 나타납니다. 다른 기기에서는 이 칸에 붙여 넣고 가져오기를 누르세요." style="width:100%; margin-bottom:8px;" autocomplete="off" spellcheck="false"></textarea>
+              <div class="form-row-inline">
+                <button type="button" id="btn-transfer-export" class="btn btn-outline" style="flex:1;">이 기기 설정 코드 만들기</button>
+                <button type="button" id="btn-transfer-import" class="btn btn-primary" style="flex:1;">코드로 가져오기</button>
+              </div>
+              <p id="transfer-status" class="panel-desc" style="margin:8px 0 0; font-size:0.8rem; font-weight:800;"></p>
+              <p class="panel-desc" style="margin:4px 0 0; font-size:0.78rem;">※ 코드에는 인증키·토큰이 들어 있습니다. 메신저 '나에게 보내기'로 옮긴 뒤 메시지를 지우세요.</p>
+            </div>
+
+            <!-- 5. 엑셀 파일(.xlsx) 내보내기 & 초기화 카드 -->
+            <div class="panel-card">
+              <h3>📊 엑셀 파일(.xlsx) 내보내기</h3>
+              <p class="panel-desc">오늘의 출결, 체육부장/교구도우미 역할, 수행평가 점수, 학년별 PAPS 측정 기록을 <strong>엑셀 파일(.xlsx)</strong>로 바로 다운로드합니다.</p>
+              <button id="btn-export-excel-current" class="btn btn-accent btn-block btn-lg" style="margin-bottom:8px;">
+                📥 현재 학급 데이터 엑셀(.xlsx) 다운로드
+              </button>
+              <button id="btn-export-excel-all" class="btn btn-primary btn-block">
+                📚 전 학년 · 전 학급 통합 엑셀(.xlsx) 다운로드
+              </button>
+              <hr class="divider">
+              <button id="btn-reset-data" class="btn btn-danger-outline btn-block">🔄 전체 초기 샘플 데이터로 복원</button>
+            </div>
+          </div>
+
+          <!-- 우측: 학급 명단 및 한 학기 고정 역할(체육부장 / 교구 도우미) + 학생 PIN 관리 -->
+          <div class="settings-main">
+            <div class="panel-card">
+              <div class="section-header">
+                <div>
+                  <h3>👥 학급 명단 & 고정 역할 (👑체육부장 · 🏀교구 도우미) · 학생 PIN 관리</h3>
+                  <p class="panel-desc" style="margin-bottom:0;">역할을 지정하거나, 비밀번호를 잊어버린 학생의 <strong>개인 PIN을 초기화</strong>해 줄 수 있습니다.</p>
+                </div>
+                <span id="roster-total-label" class="count-pill">총 24명</span>
+              </div>
+              <div class="table-container">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th style="width: 68px;">학번</th>
+                      <th style="width: 175px;">캐릭터 / 이름</th>
+                      <th style="width: 130px;">닉네임<br><small>시트 전송용</small></th>
+                      <th>한 학기 고정 역할 설정 (다중 선택)</th>
+                      <th style="width: 155px;">학생 개인 PIN 보안</th>
+                      <th style="width: 135px;">캐릭터 설정</th>
+                      <th style="width: 95px;">오늘 출결</th>
+                      <th style="width: 80px;">관리</th>
+                    </tr>
+                  </thead>
+                  <tbody id="roster-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================= -->
+      <!-- [탭 5] 🏆 리그전 · 대회 운영 (팀/개인 풀리그 & 토너먼트 대진표·순위표) -->
+      <!-- ================================================================= -->
+      <section id="tab-league" class="tab-panel">
+        <!-- 상단 대회 컨트롤 툴바 -->
+        <div class="toolbar-card league-toolbar-card">
+          <div class="league-create-controls">
+            <input type="text" id="input-league-title" class="input-text" placeholder="대회명 (예: 배드민턴 학급 리그전)" style="width:200px;">
+            <select id="select-league-format" class="input-select" aria-label="대회 방식 선택">
+              <option value="team_league">🚩 팀별 풀리그전 (현재 매칭팀/저장팀 연동)</option>
+              <option value="indiv_league">🎾 개인별 풀리그전 (참가 학생 선택)</option>
+              <option value="team_tournament">👑 팀별 토너먼트 (4강/8강 대진표)</option>
+              <option value="indiv_tournament">🏅 개인별 토너먼트 (4강/8강/16강)</option>
+            </select>
+            <select id="select-league-team-source" class="input-select" aria-label="팀 소스 선택">
+              <option value="current">현재 매칭된 팀 사용</option>
+            </select>
+            <button type="button" id="btn-select-league-players" class="btn btn-outline" hidden>
+              👥 참가 학생 선택 (<span id="league-player-count">전체</span>)
+            </button>
+            <button type="button" id="btn-create-league" class="btn btn-primary">
+              🏆 새 대회 대진표 생성
+            </button>
+          </div>
+
+          <div class="league-manage-controls">
+            <label for="select-saved-league" class="control-title">저장된 대회</label>
+            <select id="select-saved-league" class="input-select" aria-label="저장된 대회 선택"></select>
+            <button type="button" id="btn-delete-league" class="btn btn-danger-outline">
+              🗑️ 대회 삭제
+            </button>
+          </div>
+        </div>
+
+        <!-- 대회 메인 레이아웃 (좌측 대진표/경기기록 + 우측 실시간 순위표/우승보드) -->
+        <div class="league-main-grid">
+          <!-- 좌측 패널: 대진표 및 경기 결과 기록 -->
+          <div class="panel-card league-matches-panel">
+            <div class="section-header league-panel-header">
+              <h3 id="league-active-title">🏆 진행중인 대회 대진표 & 경기 결과 기록</h3>
+              <span id="league-progress-badge" class="count-pill">0 / 0 경기 완료</span>
+            </div>
+            <div id="league-matches-container" class="league-matches-container"></div>
+          </div>
+
+          <!-- 우측 패널: 실시간 순위표 및 대회 결과 -->
+          <div class="panel-card league-standings-panel">
+            <div class="section-header league-panel-header">
+              <h3>📊 실시간 순위표 & 대회 결과</h3>
+            </div>
+            <div id="league-champion-banner" class="league-champion-banner"></div>
+            <div id="league-standings-container" class="league-standings-container"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 모달 1: ✨ 거울 캐릭터 공방 스튜디오 & 내 점수·PAPS 기준 조회 모달 -->
+  <!-- ===================================================================== -->
+  <div id="student-detail-modal" class="modal-backdrop" hidden>
+    <div class="modal-card modal-xl acnh-modal-card" role="dialog" aria-modal="true">
+      <div class="modal-header-row acnh-modal-header">
+        <div class="modal-student-profile">
+          <span class="acnh-leaf-mini">🪪 내 캐릭터 & 성적 패스포트 (본인 인증됨)</span>
+          <h2 id="modal-std-title" style="font-size:1.4rem; font-weight:900; color:#3d2b1f;">1번 학생01</h2>
+          <div id="modal-std-roles" class="role-badges-inline"></div>
+        </div>
+        <div style="display:flex; align-items:center; gap:8px;">
+          <button type="button" id="btn-change-my-pin" class="btn btn-outline" style="min-height:40px; padding:0 12px; font-size:0.84rem; background:#fffdf7;">
+            🔑 내 PIN 번호 변경
+          </button>
+          <button type="button" id="btn-close-student-modal" class="btn acnh-close-btn">✔ 완료 및 로그아웃</button>
+        </div>
+      </div>
+
+      <div class="acnh-studio-layout">
+        <!-- 좌측: 거울(Mirror) 프리뷰 & 7단계(×5종) + 컬러 팔레트 캐릭터 공방 -->
+        <div class="acnh-dresser-section">
+          <div class="acnh-mirror-stage">
+            <div class="acnh-mirror-frame">
+              <img id="modal-std-avatar" class="acnh-mirror-avatar" src="" alt="내 캐릭터">
+              <div class="acnh-mirror-caption">✨ 거울 속 내 캐릭터 (자유롭게 꾸며보세요!)</div>
+            </div>
+          </div>
+          <div id="modal-avatar-builder" class="acnh-builder-panel"></div>
+        </div>
+
+        <!-- 우측: 학생 전용 [내 수행평가·PAPS 조회(Read-Only)] & [여학생 학년별·종목별 PAPS 기준표] -->
+        <div class="acnh-records-section">
+          <div class="kiosk-records-nav">
+            <div class="segmented-control" id="modal-student-subtabs" style="width:100%;">
+              <button type="button" class="seg-btn active" data-std-modal-tab="my-records" style="flex:1;">
+                📋 내 수행평가 · PAPS 기록 조회
+              </button>
+              <button type="button" class="seg-btn" data-std-modal-tab="paps-std" style="flex:1;">
+                📊 여학생 학년별 · 종목별 PAPS 기준표
+              </button>
+            </div>
+          </div>
+
+          <!-- 서브뷰 A: 내 수행평가 & PAPS 기록 조회 (조회 전용 Read-Only) -->
+          <div id="modal-view-my-records" class="kiosk-modal-subview active">
+            <div class="acnh-subcard">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
+                <h3 style="margin:0;">🎯 내 수행평가 종목별 기록</h3>
+                <span class="readonly-lock-pill">🔒 조회 전용 (교사 입력)</span>
+              </div>
+              <p class="panel-desc" style="margin-bottom:10px;">선생님이 기록한 내 수행평가 점수와 피드백 메모입니다.</p>
+              <div id="modal-assessment-inputs" class="modal-record-stack"></div>
+            </div>
+
+            <div class="acnh-subcard" style="margin-top:12px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px; flex-wrap:wrap;">
+                <h3 id="modal-paps-heading" style="margin:0;">⏱️ 내 PAPS 체력 측정 기록</h3>
+                <span id="modal-paps-overall-badge" class="paps-grade-badge paps-none">종합 미산출</span>
+              </div>
+              <p class="panel-desc" style="margin-bottom:10px;">내 측정 수치와 우리 학년 여학생 기준 등급 및 다음 목표 기준입니다.</p>
+              <div id="modal-paps-inputs" class="modal-record-stack"></div>
+            </div>
+          </div>
+
+          <!-- 서브뷰 B: 고등학교 여학생 학년별 · 종목별 PAPS 등급 기준표 -->
+          <div id="modal-view-paps-std" class="kiosk-modal-subview" hidden>
+            <div class="acnh-subcard">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+                <div>
+                  <h3 style="margin:0;">📊 고등학교 여학생 PAPS 등급 기준표</h3>
+                  <p class="panel-desc" style="margin:2px 0 0 0;">내 기록이 속하는 등급 칸이 <strong style="color:#b45309;">✨ 내 등급</strong>으로 표시됩니다.</p>
+                </div>
+                <div class="segmented-control" id="modal-paps-std-grade-tabs">
+                  <button type="button" class="seg-btn active" data-modal-std-grade="my">우리 학년</button>
+                  <button type="button" class="seg-btn" data-modal-std-grade="all">고1·고2·고3 전체</button>
+                  <button type="button" class="seg-btn" data-modal-std-grade="1">고1</button>
+                  <button type="button" class="seg-btn" data-modal-std-grade="2">고2</button>
+                  <button type="button" class="seg-btn" data-modal-std-grade="3">고3</button>
+                </div>
+              </div>
+              <div id="modal-paps-std-table-wrap" class="modal-paps-std-scroll"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 모달 2: 🔐 4자리 비밀번호(PIN) 터치 키패드 모달 (학생 본인인증 & 교사 잠금해제) -->
+  <!-- ===================================================================== -->
+  <div id="pin-auth-modal" class="modal-overlay hidden" aria-hidden="true">
+    <div class="modal-card pin-modal-card" role="dialog" aria-modal="true" aria-labelledby="pin-modal-title">
+      <div class="pin-modal-header">
+        <span id="pin-modal-badge" class="pin-mode-badge">🔒 본인 확인</span>
+        <h3 id="pin-modal-title" class="pin-modal-title">1번 학생01 학생 비밀번호 입력</h3>
+        <p id="pin-modal-desc" class="pin-modal-desc">나만의 4자리 숫자 비밀번호(PIN)를 입력해 주세요.</p>
+      </div>
+
+      <!-- 4자리 도트 인디케이터 -->
+      <div id="pin-dots-display" class="pin-dots-row" aria-live="polite">
+        <span class="pin-dot"></span>
+        <span class="pin-dot"></span>
+        <span class="pin-dot"></span>
+        <span class="pin-dot"></span>
+      </div>
+
+      <p id="pin-error-msg" class="pin-error-msg" hidden>비밀번호가 일치하지 않습니다.</p>
+
+      <!-- 터치 친화적 숫자 키패드 -->
+      <div id="pin-keypad" class="pin-keypad-grid">
+        <button type="button" class="pin-key" data-pin-key="1">1</button>
+        <button type="button" class="pin-key" data-pin-key="2">2</button>
+        <button type="button" class="pin-key" data-pin-key="3">3</button>
+        <button type="button" class="pin-key" data-pin-key="4">4</button>
+        <button type="button" class="pin-key" data-pin-key="5">5</button>
+        <button type="button" class="pin-key" data-pin-key="6">6</button>
+        <button type="button" class="pin-key" data-pin-key="7">7</button>
+        <button type="button" class="pin-key" data-pin-key="8">8</button>
+        <button type="button" class="pin-key" data-pin-key="9">9</button>
+        <button type="button" class="pin-key pin-key-sub" data-pin-action="clear">전체지움</button>
+        <button type="button" class="pin-key" data-pin-key="0">0</button>
+        <button type="button" class="pin-key pin-key-sub" data-pin-action="backspace">⬅ 지움</button>
+      </div>
+
+      <div class="pin-modal-actions">
+        <button type="button" id="btn-pin-cancel" class="btn btn-outline" style="flex:1;">취소</button>
+        <button type="button" id="btn-pin-submit" class="btn btn-primary" style="flex:1.4;">확인</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 모달 3: ⚠️ 초기화/삭제 안전 확인 공통 모달 (Confirm Modal) -->
+  <!-- ===================================================================== -->
+  <div id="confirm-modal" class="modal-overlay hidden" aria-hidden="true">
+    <div class="modal-card confirm-modal-card" role="alertdialog" aria-modal="true" aria-labelledby="confirm-modal-title" aria-describedby="confirm-modal-desc">
+      <div class="confirm-modal-badge-wrap">
+        <span id="confirm-modal-icon" class="confirm-modal-icon">⚠️</span>
+      </div>
+      <h3 id="confirm-modal-title" class="confirm-modal-title">정말 초기화하시겠습니까?</h3>
+      <p id="confirm-modal-desc" class="confirm-modal-desc">이 작업은 되돌릴 수 없습니다. 계속 진행하시겠습니까?</p>
+      <div class="confirm-modal-actions">
+        <button type="button" id="btn-confirm-cancel" class="btn btn-outline confirm-btn-cancel">취소</button>
+        <button type="button" id="btn-confirm-ok" class="btn btn-danger confirm-btn-ok">확인 (삭제)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 모달 4: ⚖️ 다중 종목 배정 기준 선택 모달 (#criteria-select-modal) -->
+  <!-- ===================================================================== -->
+  <div id="criteria-select-modal" class="modal-overlay hidden" aria-hidden="true">
+    <div class="modal-card v5-config-modal-card" role="dialog" aria-modal="true" aria-labelledby="criteria-modal-title">
+      <div class="modal-header-row">
+        <div>
+          <span class="v5-modal-badge badge-teal">⚖️ 실력 밸런스 다중 기준</span>
+          <h3 id="criteria-modal-title" class="v5-modal-title">밸런스 매칭 배정 기준 종목 선택</h3>
+          <p class="panel-desc" style="margin-bottom:0;">복수의 수행평가 종목 및 PAPS 체력 요인을 함께 체크하면 정규화 평균 실력으로 균등 배정합니다. (점수는 화면에 비노출)</p>
+        </div>
+      </div>
+
+      <div class="v5-modal-body">
+        <div class="criteria-quick-bar">
+          <button type="button" id="btn-criteria-select-all" class="btn btn-outline btn-compact">✔ 전체 선택</button>
+          <button type="button" id="btn-criteria-deselect-all" class="btn btn-outline btn-compact">✖ 전체 해제</button>
+        </div>
+
+        <div class="criteria-section-box">
+          <h4 class="criteria-section-title">🎯 수행평가 종목 (복수 선택 가능)</h4>
+          <div id="criteria-eval-list" class="criteria-checkbox-grid"></div>
+        </div>
+
+        <div class="criteria-section-box">
+          <h4 class="criteria-section-title">⏱️ PAPS 5대 체력 측정 종목 (복수 선택 가능)</h4>
+          <div id="criteria-paps-list" class="criteria-checkbox-grid"></div>
+        </div>
+      </div>
+
+      <div class="v5-modal-footer">
+        <button type="button" id="btn-criteria-cancel" class="btn btn-outline" style="flex:1;">취소</button>
+        <button type="button" id="btn-criteria-apply" class="btn btn-balance" style="flex:1.5;">⚖️ 선택 기준으로 적용</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 모달 5: 🚫 같은 팀이 되면 안 되는 학생(팀 분리) 설정 모달 (#separate-students-modal) -->
+  <!-- ===================================================================== -->
+  <div id="separate-students-modal" class="modal-overlay hidden" aria-hidden="true">
+    <div class="modal-card v5-config-modal-card modal-lg-card" role="dialog" aria-modal="true" aria-labelledby="separate-modal-title">
+      <div class="modal-header-row">
+        <div>
+          <span class="v5-modal-badge badge-rose">🚫 팀 분리 제약 조건</span>
+          <h3 id="separate-modal-title" class="v5-modal-title">같은 팀 배정 금지(팀 분리) 학생 설정</h3>
+          <p class="panel-desc" style="margin-bottom:0;">학생을 2명 이상 터치하여 선택한 뒤 <strong>[+ 분리 그룹 추가]</strong>를 누르면 랜덤/밸런스 매칭 시 서로 다른 팀으로 자동 분리됩니다.</p>
+        </div>
+      </div>
+
+      <div class="v5-modal-body">
+        <div class="separate-picker-section">
+          <div class="separate-picker-header">
+            <span class="criteria-section-title">1️⃣ 분리할 학생들을 터치하여 선택 (2명 이상)</span>
+            <button type="button" id="btn-add-separate-pair" class="btn btn-primary btn-compact">+ 분리 그룹 추가</button>
+          </div>
+          <div id="separate-student-picker" class="student-chip-picker-grid"></div>
+        </div>
+
+        <div class="separate-list-section">
+          <h4 class="criteria-section-title">2️⃣ 현재 등록된 팀 분리 그룹 목록</h4>
+          <div id="separate-pairs-list" class="separate-pairs-list"></div>
+        </div>
+      </div>
+
+      <div class="v5-modal-footer">
+        <button type="button" id="btn-close-separate-modal" class="btn btn-primary btn-block">✔ 설정 완료 및 닫기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 모달 6: 💾 팀 구성 저장 및 📂 불러오기 모달 (#team-preset-modal) -->
+  <!-- ===================================================================== -->
+  <div id="team-preset-modal" class="modal-overlay hidden" aria-hidden="true">
+    <div class="modal-card v5-config-modal-card" role="dialog" aria-modal="true" aria-labelledby="preset-modal-title">
+      <div class="modal-header-row">
+        <div>
+          <span class="v5-modal-badge badge-indigo">💾 팀 구성 프리셋 관리</span>
+          <h3 id="preset-modal-title" class="v5-modal-title">팀 구성 저장 및 불러오기</h3>
+          <p class="panel-desc" style="margin-bottom:0;">현재 매칭된 팀 구성을 이름 붙여 저장하거나, 저장된 팀을 불러와 수업 및 5번 탭 리그전에 바로 활용하세요.</p>
+        </div>
+      </div>
+
+      <div class="v5-modal-body">
+        <div class="preset-save-box">
+          <label for="input-team-preset-name" class="criteria-section-title">💾 현재 매칭된 팀 구성 새로 저장</label>
+          <div class="form-row-inline" style="margin-top:6px;">
+            <input type="text" id="input-team-preset-name" class="input-text" placeholder="프리셋 이름 (예: 배드민턴 복식조, 피구 A리그)" style="flex:1;">
+            <button type="button" id="btn-confirm-save-preset" class="btn btn-primary">💾 현재 팀 저장</button>
+          </div>
+        </div>
+
+        <div class="preset-list-box">
+          <h4 class="criteria-section-title">📂 저장된 팀 프리셋 목록</h4>
+          <div id="saved-team-presets-list" class="saved-team-presets-list"></div>
+        </div>
+      </div>
+
+      <div class="v5-modal-footer">
+        <button type="button" id="btn-close-preset-modal" class="btn btn-outline btn-block">닫기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 모달 7: 👥 개인 리그전/토너먼트 참가 학생 선택 모달 (#league-players-modal) -->
+  <!-- ===================================================================== -->
+  <div id="league-players-modal" class="modal-overlay hidden" aria-hidden="true">
+    <div class="modal-card v5-config-modal-card modal-lg-card" role="dialog" aria-modal="true" aria-labelledby="league-players-modal-title">
+      <div class="modal-header-row">
+        <div>
+          <span class="v5-modal-badge badge-amber">🎾 개인전 참가 선수단</span>
+          <h3 id="league-players-modal-title" class="v5-modal-title">대회 참가 학생 선택</h3>
+          <p class="panel-desc" style="margin-bottom:0;">개인 풀리그전 또는 개인 토너먼트에 참가할 학생들을 선택해 주세요.</p>
+        </div>
+        <button type="button" id="btn-league-players-all" class="btn btn-outline btn-compact">✔ 출석 학생 전체 선택/해제</button>
+      </div>
+
+      <div class="v5-modal-body">
+        <div id="league-players-picker" class="student-chip-picker-grid"></div>
+      </div>
+
+      <div class="v5-modal-footer">
+        <button type="button" id="btn-league-players-close" class="btn btn-outline" style="flex:1;">취소</button>
+        <button type="button" id="btn-league-players-apply" class="btn btn-primary" style="flex:1.5;">👥 선택 선수로 확정</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 토스트 알림 -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
