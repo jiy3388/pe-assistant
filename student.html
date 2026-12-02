@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>내 캐릭터 · 체육 수업</title>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    body.student-page { display:block; min-height:100vh; padding:14px; background:#f4f9f4; overflow:auto; }
+    .st-wrap { max-width:520px; margin:0 auto; }
+    .st-card { background:#fff; border-radius:18px; padding:18px; box-shadow:0 2px 10px rgba(0,0,0,.08); margin-bottom:14px; }
+    .st-card h1 { font-size:1.25rem; margin:0 0 6px; }
+    .st-card p { margin:0 0 10px; color:#475569; font-size:.92rem; line-height:1.5; }
+    .st-input { width:100%; box-sizing:border-box; font-size:1.2rem; padding:12px; border:2px solid #cbd5e1; border-radius:12px; margin-bottom:10px; }
+    .st-pin { text-align:center; letter-spacing:10px; font-weight:900; font-size:1.6rem; }
+    .st-btn { width:100%; padding:14px; font-size:1.05rem; font-weight:800; border:0; border-radius:12px; background:#40916c; color:#fff; margin-top:4px; }
+    .st-btn.sub { background:#e2e8f0; color:#1e293b; }
+    .st-msg { min-height:1.3em; font-weight:800; font-size:.9rem; margin:6px 0 0; }
+    .st-msg.err { color:#c0392b; } .st-msg.ok { color:#1b7a46; }
+    .st-me { display:flex; gap:14px; align-items:center; }
+    .st-me img { width:96px; height:96px; border-radius:18px; background:#eef6ee; }
+    .st-nick { font-size:1.25rem; font-weight:900; }
+    .st-small { font-size:.8rem; color:#64748b; }
+    .st-wrap .builder-options-grid { display:grid !important; grid-template-columns:repeat(3,1fr) !important; overflow:visible !important; gap:8px; }
+    .st-wrap .builder-option-card { min-width:0 !important; width:auto !important; }
+    .st-wrap .builder-step-tabs { display:flex; flex-wrap:wrap; gap:4px; }
+    [hidden] { display:none !important; }
+  </style>
+</head>
+<body class="student-page">
+  <div class="st-wrap">
+    <div id="st-error" class="st-card" hidden><h1>⚠️ 열 수 없어요</h1><p id="st-error-text"></p></div>
+
+    <!-- 처음 접속: 비번 + 닉네임 설정 -->
+    <div id="st-register" class="st-card" hidden>
+      <h1>🌟 처음 오셨네요!</h1>
+      <p><b id="st-reg-id"></b> · 나만의 비번(숫자 4자리)과 닉네임을 정해요. 닉네임은 처음에 한 번만 정할 수 있고, 바꾸려면 선생님 승인이 필요해요. 실명은 쓰지 마세요.</p>
+      <input id="st-reg-nick" class="st-input" maxlength="12" placeholder="닉네임 (2~12자)" autocomplete="off">
+      <input id="st-reg-pin" class="st-input st-pin" type="password" inputmode="numeric" maxlength="4" placeholder="비번 4자리" autocomplete="new-password">
+      <input id="st-reg-pin2" class="st-input st-pin" type="password" inputmode="numeric" maxlength="4" placeholder="비번 한 번 더" autocomplete="new-password">
+      <button id="st-reg-btn" class="st-btn" type="button">시작하기</button>
+      <p id="st-reg-msg" class="st-msg"></p>
+    </div>
+
+    <!-- 로그인 -->
+    <div id="st-login" class="st-card" hidden>
+      <h1>🔑 비번을 입력해요</h1>
+      <p><b id="st-login-id"></b></p>
+      <input id="st-login-pin" class="st-input st-pin" type="password" inputmode="numeric" maxlength="4" placeholder="비번 4자리" autocomplete="current-password">
+      <button id="st-login-btn" class="st-btn" type="button">들어가기</button>
+      <p id="st-login-msg" class="st-msg"></p>
+      <p class="st-small">비번을 잊었다면 선생님께 말해서 초기화해 달라고 하세요.</p>
+    </div>
+
+    <!-- 내 캐릭터 -->
+    <div id="st-main" hidden>
+      <div class="st-card">
+        <div class="st-me">
+          <img id="st-avatar" alt="내 캐릭터">
+          <div>
+            <div class="st-nick" id="st-nick"></div>
+            <div class="st-small" id="st-id"></div>
+            <div class="st-small" id="st-nick-req"></div>
+          </div>
+        </div>
+        <p id="st-save-msg" class="st-msg"></p>
+      </div>
+      <div class="st-card">
+        <div id="st-builder"></div>
+      </div>
+      <div class="st-card">
+        <h1 style="font-size:1.05rem;">닉네임을 바꾸고 싶어요</h1>
+        <p>선생님이 승인하면 바뀌어요.</p>
+        <input id="st-newnick" class="st-input" maxlength="12" placeholder="새 닉네임 (2~12자)" autocomplete="off">
+        <button id="st-newnick-btn" class="st-btn sub" type="button">변경 요청 보내기</button>
+        <p id="st-newnick-msg" class="st-msg"></p>
+      </div>
+    </div>
+  </div>
+  <script src="avatar.js"></script>
+  <script src="student.js"></script>
+</body>
+</html>
