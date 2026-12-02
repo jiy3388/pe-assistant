@@ -64,6 +64,91 @@
     }
   }
 
+  // ---- 배지: 전시 · 상세 · 대표 배지(최대 3개) · 새 배지 팝업 ----
+  let badges = [];
+  let featured = [];
+  let openBadgeId = '';
+
+  function renderBadges() {
+    const earned = badges.filter((b) => b.earned);
+    $('st-badge-count').textContent = earned.length ? `(${earned.length}개)` : '';
+    $('st-badge-empty').hidden = badges.length > 0;
+    $('st-badge-grid').innerHTML = badges
+      .map((b) => `<button type="button" class="st-badge ${b.earned ? '' : 'locked'} ${openBadgeId === b.id ? 'sel' : ''}" data-bid="${esc(b.id)}"><span class="sb-emoji">${esc(b.emoji)}</span><span class="sb-name">${esc(b.name)}</span>${featured.includes(b.id) ? '<span class="sb-star">⭐</span>' : ''}</button>`)
+      .join('');
+    $('st-featured').textContent = featured
+      .map((id) => (badges.find((b) => b.id === id) || {}).emoji || '')
+      .join('');
+    renderBadgeDetail();
+  }
+
+  function renderBadgeDetail() {
+    const box = $('st-badge-detail');
+    const b = badges.find((x) => x.id === openBadgeId);
+    if (!b) {
+      box.hidden = true;
+      return;
+    }
+    const isFeat = featured.includes(b.id);
+    box.hidden = false;
+    box.innerHTML = b.earned
+      ? `<h2>${esc(b.emoji)} ${esc(b.name)}</h2><div class="st-small">${esc(b.category)}</div><p>${esc(b.desc)}</p><div class="st-small">받은 날짜: ${esc(String(b.at).slice(0, 10))}</div>${b.memo ? `<div style="margin-top:6px;">선생님 한마디: <b>${esc(b.memo)}</b></div>` : ''}<button type="button" class="st-btn ${isFeat ? 'sub' : ''}" id="st-feat-btn">${isFeat ? '⭐ 대표 배지 해제' : '⭐ 대표 배지로 정하기 (최대 3개)'}</button><p id="st-feat-msg" class="st-msg"></p>`
+      : `<h2>❔ ${esc(b.name)}</h2><div class="st-small">${esc(b.category)} · 아직 못 받은 배지</div><p>${esc(b.desc)}</p>`;
+  }
+
+  function applyBadgeData(r) {
+    badges = r.badges || [];
+    featured = r.featured || [];
+    renderBadges();
+  }
+
+  async function loadBadges(first) {
+    try {
+      const r = await call('student_badges', { pin });
+      applyBadgeData(r);
+      if (first && r.newIds && r.newIds.length) showNewBadges(r.newIds);
+    } catch (e) {
+      /* 배지를 못 불러와도 캐릭터 화면은 계속 쓴다 */
+    }
+  }
+
+  function showNewBadges(ids) {
+    const list = ids.map((id) => badges.find((b) => b.id === id)).filter(Boolean);
+    if (!list.length) return;
+    const ov = document.createElement('div');
+    ov.className = 'st-ov';
+    ov.innerHTML = `<div class="st-card"><h1>🎉 새 배지를 받았어요!</h1><div class="st-new-list">${list.map((b) => esc(b.emoji)).join('')}</div><p><b>${list.map((b) => esc(b.name)).join(', ')}</b></p><button type="button" class="st-btn" id="st-new-ok">확인</button></div>`;
+    document.body.appendChild(ov);
+    $('st-new-ok').addEventListener('click', async () => {
+      ov.remove();
+      try {
+        await call('student_badge_seen', { pin }); // 본 것으로 기록
+      } catch (e) {
+        /* 실패하면 다음 접속 때 다시 보임 */
+      }
+    });
+  }
+
+  $('st-badge-grid').addEventListener('click', (e) => {
+    const t = e.target.closest('[data-bid]');
+    if (!t) return;
+    openBadgeId = openBadgeId === t.dataset.bid ? '' : t.dataset.bid;
+    renderBadges();
+  });
+  $('st-badge-detail').addEventListener('click', async (e) => {
+    if (!e.target.closest('#st-feat-btn')) return;
+    const id = openBadgeId;
+    let next = featured.includes(id) ? featured.filter((x) => x !== id) : [...featured, id];
+    if (next.length > 3) return say('st-feat-msg', '대표 배지는 3개까지예요. 하나를 먼저 해제해 주세요.', 'err');
+    say('st-feat-msg', '저장하는 중…');
+    try {
+      applyBadgeData(await call('student_badge_feature', { pin, ids: next }));
+      say('st-feat-msg', '저장했어요!', 'ok');
+    } catch (err) {
+      say('st-feat-msg', `⚠️ ${err.message}`, 'err');
+    }
+  });
+
   function enterMain(data) {
     try {
       localStorage.setItem(ME_KEY, JSON.stringify({ c: cls, n: number, k: invite, s: scriptId }));
@@ -72,6 +157,8 @@
     }
     loadCoins();
     setInterval(loadCoins, 60000);
+    loadBadges(true);
+    setInterval(() => loadBadges(false), 60000);
     me = {
       number,
       avatarParts: data.avatarParts && typeof data.avatarParts.face === 'number' ? data.avatarParts : getDefaultAvatarParts(number),

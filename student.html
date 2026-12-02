@@ -25,6 +25,22 @@
     .st-wrap .builder-options-grid { display:grid !important; grid-template-columns:repeat(3,1fr) !important; overflow:visible !important; gap:8px; }
     .st-wrap .builder-option-card { min-width:0 !important; width:auto !important; }
     .st-wrap .builder-step-tabs { display:flex; flex-wrap:wrap; gap:4px; }
+    .st-featured { font-size:1.7rem; margin-top:4px; letter-spacing:4px; }
+    .st-badge-grid { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; }
+    .st-badge { border:2px solid #e2e8f0; background:#fffbeb; border-radius:14px; padding:8px 2px; text-align:center; cursor:pointer; font-family:inherit; position:relative; }
+    .st-badge .sb-emoji { display:block; font-size:2rem; line-height:1.2; }
+    .st-badge .sb-name { display:block; font-size:.7rem; font-weight:800; color:#1e293b; word-break:keep-all; }
+    .st-badge.locked { background:#f1f5f9; }
+    .st-badge.locked .sb-emoji { filter:grayscale(1) brightness(0) opacity(.28); }
+    .st-badge.locked .sb-name { color:#94a3b8; }
+    .st-badge.sel { border-color:#f59e0b; }
+    .st-badge .sb-star { position:absolute; top:2px; right:4px; font-size:.8rem; }
+    .st-badge-detail { margin-top:10px; padding:12px; border-radius:12px; background:#f8fafc; border:1px solid #e2e8f0; }
+    .st-badge-detail h2 { margin:0 0 4px; font-size:1.1rem; }
+    .st-badge-detail .st-btn { margin-top:8px; padding:10px; font-size:.95rem; }
+    .st-ov { position:fixed; inset:0; z-index:9999; background:rgba(15,23,42,.6); display:flex; align-items:center; justify-content:center; padding:16px; }
+    .st-ov .st-card { max-width:360px; text-align:center; margin:0; }
+    .st-ov .st-new-list { font-size:2.4rem; letter-spacing:6px; margin:6px 0; }
     [hidden] { display:none !important; }
   </style>
 </head>
@@ -89,9 +105,16 @@
             <div class="st-nick" id="st-nick"></div>
             <div class="st-small" id="st-id"></div>
             <div class="st-small" id="st-nick-req"></div>
+            <div id="st-featured" class="st-featured"></div>
           </div>
         </div>
         <p id="st-save-msg" class="st-msg"></p>
+      </div>
+      <div class="st-card" id="st-badge-card">
+        <h1>🏅 내 배지 <span id="st-badge-count" class="st-small"></span></h1>
+        <div id="st-badge-grid" class="st-badge-grid"></div>
+        <div id="st-badge-detail" class="st-badge-detail" hidden></div>
+        <p id="st-badge-empty" class="st-small">아직 받은 배지가 없어요. 수업에서 멋진 모습을 보여 주세요!</p>
       </div>
       <div class="st-card">
         <h1>🪙 내 건강 코인: <span id="st-coin-bal">-</span>개</h1>

@@ -950,7 +950,7 @@ function renderAttendanceTab() {
       const roleBadges = renderRoleBadgesHtml(std);
 
       return `
-        <div class="student-card ${statusClass}" data-id="${std.id}" role="button" tabindex="0">
+        <div class="student-card ${statusClass}${badgePickSet.has(std.id) ? ' badge-selected' : ''}" data-id="${std.id}" role="button" tabindex="0">
           <div class="card-top">
             <span class="std-num-badge">${std.number}번</span>
             <div class="role-badges-inline">${roleBadges}</div>
@@ -961,6 +961,7 @@ function renderAttendanceTab() {
                 <img class="avatar-circle" src="${std.avatar}" alt="${escapeHtml(std.name)} 캐릭터">
               </div>
               <span class="std-name">${escapeHtml(std.name)}</span>
+              ${featuredEmojisHtml(cls, std)}
             </div>
             <span class="status-pill">${std.attendance === '견학(환자)' ? '견학' : std.attendance}</span>
           </div>
@@ -1416,6 +1417,7 @@ async function autoPullStudents() {
     const r = await pullStudentProfiles();
     pullCoins();
     pullSnacks();
+    pullBadges();
     renderStudentRequests(r.requests);
     if (r.changed) showToast('📱 학생이 꾸민 캐릭터·닉네임을 반영했습니다.');
     const key = r.requests.map((x) => `${x.number}:${x.request}`).join(',');
@@ -1687,6 +1689,375 @@ function bindSnackEvents() {
   setTimeout(pullSnacks, 5000);
 }
 
+// ----------------------------------------------------------------------------
+// 6-9. 배지 (3단계): 정의 관리 · 여러 학생에게 수여 · 회수 · 학급 현황표 · 학생 카드 대표 배지
+//  정의·수여·회수는 교사 앱에서만(시트 '배지'·'배지수여' 탭, teacher_badge* 액션). 자동 수여는 없다.
+// ----------------------------------------------------------------------------
+const BADGE_CATS = [
+  { name: '출석·성실', icon: '🏃' },
+  { name: '태도·협력', icon: '🤝' },
+  { name: '기록·도전', icon: '📈' },
+  { name: '종목', icon: '🏆' },
+  { name: '특별', icon: '⭐' }
+];
+const badgeCache = {}; // 학급키 -> { badges, awards, featured }
+let badgePullBusy = false;
+let badgePulledKey = '';
+let badgePickMode = false;
+const badgePickSet = new Set(); // 선택한 학생 id
+let badgeEditId = '';
+
+function badgeCatIcon(name) {
+  return (BADGE_CATS.find((c) => c.name === name) || { icon: '🏅' }).icon;
+}
+
+function badgeDataOf(cls) {
+  return cls ? badgeCache[studentClassKey(cls)] : null;
+}
+
+function featuredEmojisHtml(cls, std) {
+  const data = badgeDataOf(cls);
+  const ids = (data && data.featured && data.featured[std.number]) || [];
+  const html = ids
+    .map((id) => (data.badges || []).find((b) => b.id === id))
+    .filter(Boolean)
+    .map((b) => `<span title="${escapeHtmlSimple(b.name)}">${escapeHtmlSimple(b.emoji)}</span>`)
+    .join('');
+  return html ? `<div class="card-badges">${html}</div>` : '';
+}
+
+async function pullBadges() {
+  const cls = getCurrentClass();
+  if (!cls || badgePullBusy || !coinEnabled()) return;
+  badgePullBusy = true;
+  const key = studentClassKey(cls);
+  try {
+    const r = await studentSheetCall({ action: 'teacher_badges', cls: key });
+    const next = { badges: r.badges || [], awards: r.awards || [], featured: r.featured || {} };
+    const cardsChanged = JSON.stringify([next.featured, next.badges.map((b) => b.emoji + b.name)]) !==
+      JSON.stringify(badgeCache[key] ? [badgeCache[key].featured, badgeCache[key].badges.map((b) => b.emoji + b.name)] : null);
+    badgeCache[key] = next;
+    badgePulledKey = key;
+    renderBadgePanel();
+    if (cardsChanged && !document.activeElement?.classList?.contains('patient-note-input')) renderAttendanceTab();
+  } catch (e) {
+    /* 오프라인이면 다음 주기에 다시 */
+  } finally {
+    badgePullBusy = false;
+  }
+}
+
+function renderBadgePickBar() {
+  const bar = document.getElementById('badge-pick-actions');
+  const mode = document.getElementById('btn-badge-mode');
+  const grid = document.getElementById('attendance-grid');
+  if (mode) mode.classList.toggle('active', badgePickMode);
+  if (mode) mode.textContent = badgePickMode ? '✖ 배지 선택 끝내기' : '🏅 배지 주기';
+  if (bar) bar.hidden = !badgePickMode;
+  if (grid) grid.classList.toggle('badge-pick-mode', badgePickMode);
+  const cnt = document.getElementById('badge-pick-count');
+  if (cnt) cnt.textContent = badgePickSet.size;
+  const open = document.getElementById('btn-badge-open');
+  if (open) open.disabled = badgePickSet.size === 0;
+}
+
+function exitBadgePickMode() {
+  badgePickMode = false;
+  badgePickSet.clear();
+  renderBadgePickBar();
+  renderAttendanceTab();
+}
+
+function toggleBadgePick(studentId) {
+  if (badgePickSet.has(studentId)) badgePickSet.delete(studentId);
+  else badgePickSet.add(studentId);
+  document.querySelectorAll('#attendance-grid .student-card').forEach((c) => {
+    c.classList.toggle('badge-selected', badgePickSet.has(c.dataset.id));
+  });
+  renderBadgePickBar();
+}
+
+function closeBadgeOverlay() {
+  document.getElementById('badge-award-overlay')?.remove();
+}
+
+function openBadgeAwardModal() {
+  const cls = getCurrentClass();
+  if (!cls || badgePickSet.size === 0) return;
+  if (!coinEnabled()) return showToast('⚠️ 구글 시트 연동(URL·토큰·자동 전송 사용)을 먼저 켜 주세요.');
+  const chosen = cls.students.filter((s) => badgePickSet.has(s.id)).sort((a, b) => a.number - b.number);
+  const data = badgeDataOf(cls);
+  closeBadgeOverlay();
+  const ov = document.createElement('div');
+  ov.id = 'badge-award-overlay';
+  ov.className = 'badge-ov';
+  const groups = data
+    ? BADGE_CATS.map((c) => {
+        const items = data.badges.filter((b) => b.category === c.name);
+        if (!items.length) return '';
+        return `<div class="badge-ov-cat">${c.icon} ${c.name}</div><div class="badge-ov-grid">${items
+          .map((b) => `<button type="button" class="badge-pick" data-badge-pick="${escapeHtmlSimple(b.id)}"><span class="bp-emoji">${escapeHtmlSimple(b.emoji)}</span><span class="bp-name">${escapeHtmlSimple(b.name)}</span>${b.bonus ? `<span class="bp-coin">🪙+${b.bonus}</span>` : ''}</button>`)
+          .join('')}</div>`;
+      }).join('')
+    : '<div class="panel-desc">배지 목록을 불러오는 중…</div>';
+  ov.innerHTML = `<div class="badge-ov-box">
+    <h3>🏅 배지 주기 · ${chosen.length}명</h3>
+    <div class="panel-desc" style="font-size:.82rem;">${chosen.map((s) => `${s.number}번 ${escapeHtmlSimple(s.name)}`).join(', ')}</div>
+    ${groups}
+    <input type="text" id="badge-award-memo" class="input-text" maxlength="40" placeholder="한 줄 메모 (선택, 학생에게 보여요)" style="width:100%;margin:10px 0 6px;">
+    <p id="badge-award-status" class="panel-desc" style="font-weight:800;font-size:.85rem;min-height:1.2em;"></p>
+    <div class="form-row-inline"><button type="button" id="btn-badge-award-go" class="btn btn-primary" style="flex:1;" disabled>수여하기</button><button type="button" id="btn-badge-award-cancel" class="btn btn-outline" style="flex:1;">닫기</button></div>
+  </div>`;
+  document.body.appendChild(ov);
+  let picked = '';
+  const goBtn = ov.querySelector('#btn-badge-award-go');
+  const say = (t) => {
+    ov.querySelector('#badge-award-status').textContent = t;
+  };
+  ov.addEventListener('click', (e) => {
+    const p = e.target.closest('[data-badge-pick]');
+    if (!p) return;
+    picked = p.dataset.badgePick;
+    ov.querySelectorAll('.badge-pick').forEach((x) => x.classList.toggle('on', x === p));
+    goBtn.disabled = false;
+  });
+  ov.querySelector('#btn-badge-award-cancel').onclick = closeBadgeOverlay;
+  goBtn.onclick = async () => {
+    if (!picked) return;
+    goBtn.disabled = true;
+    say('수여하는 중…');
+    try {
+      const r = await studentSheetCall({
+        action: 'teacher_badge_award',
+        cls: studentClassKey(cls),
+        badgeId: picked,
+        numbers: chosen.map((s) => s.number),
+        memo: ov.querySelector('#badge-award-memo').value
+      });
+      closeBadgeOverlay();
+      showToast(`🏅 ${r.name}: ${r.awarded.length}명에게 수여${r.already.length ? ` (이미 가진 ${r.already.length}명 제외)` : ''}${r.bonusTotal ? ` · 코인 +${r.bonusTotal}` : ''}`);
+      exitBadgePickMode();
+      badgePullBusy = false;
+      pullBadges();
+      if (r.bonusTotal) {
+        coinPullBusy = false;
+        pullCoins();
+      }
+    } catch (err) {
+      say(`⚠️ ${err.message}`);
+      goBtn.disabled = false;
+    }
+  };
+  if (!data) pullBadges().then(() => badgePickSet.size && openBadgeAwardModal());
+}
+
+function renderBadgePanel() {
+  const box = document.getElementById('badge-list');
+  const cls = getCurrentClass();
+  if (!box || !cls) return;
+  const key = studentClassKey(cls);
+  if (coinEnabled() && badgePulledKey !== key && !badgePullBusy) pullBadges();
+  const data = badgeCache[key];
+  if (!data) {
+    box.innerHTML = `<div class="panel-desc">${coinEnabled() ? '배지를 불러오는 중…' : '구글 시트 연동을 켜면 배지를 쓸 수 있습니다.'}</div>`;
+    const m = document.getElementById('badge-matrix');
+    if (m) m.innerHTML = '';
+    return;
+  }
+  box.innerHTML = BADGE_CATS.map((c) => {
+    const items = data.badges.filter((b) => b.category === c.name);
+    if (!items.length) return '';
+    return `<div style="font-weight:800;font-size:.82rem;margin-top:8px;">${c.icon} ${c.name}</div>${items
+      .map(
+        (b) => `<div style="display:flex;gap:6px;align-items:center;margin:3px 0;font-size:.84rem;flex-wrap:wrap;">
+        <span style="flex:1;min-width:150px;">${escapeHtmlSimple(b.emoji)} <b>${escapeHtmlSimple(b.name)}</b>${b.bonus ? ` · 🪙+${b.bonus}` : ''}<br><span style="color:#64748b;font-size:.76rem;">${escapeHtmlSimple(b.desc)}</span></span>
+        <label style="font-size:.76rem;white-space:nowrap;"><input type="checkbox" data-badge-goal="${escapeHtmlSimple(b.id)}" ${b.goal ? 'checked' : ''}> 목표 공개</label>
+        <button type="button" class="btn btn-outline" data-badge-act="edit" data-id="${escapeHtmlSimple(b.id)}" style="min-height:30px;padding:0 8px;">수정</button>
+        <button type="button" class="btn btn-outline" data-badge-act="del" data-id="${escapeHtmlSimple(b.id)}" style="min-height:30px;padding:0 8px;">삭제</button>
+      </div>`
+      )
+      .join('')}`;
+  }).join('');
+  // 학급 전체 배지 현황표: 행=학생, 열=배지. ✔를 누르면 회수.
+  const m = document.getElementById('badge-matrix');
+  if (!m) return;
+  const have = {};
+  data.awards.forEach((a) => {
+    have[`${a.number}|${a.id}`] = a;
+  });
+  const students = [...cls.students].sort((a, b) => a.number - b.number);
+  const head = data.badges.map((b) => `<th title="${escapeHtmlSimple(b.name)}">${escapeHtmlSimple(b.emoji)}</th>`).join('');
+  const rows = students
+    .map((s) => {
+      let n = 0;
+      const cells = data.badges
+        .map((b) => {
+          const a = have[`${s.number}|${b.id}`];
+          if (!a) return '<td></td>';
+          n++;
+          return `<td><button type="button" class="badge-cell" data-revoke-num="${s.number}" data-revoke-id="${escapeHtmlSimple(b.id)}" title="${escapeHtmlSimple(b.name)} · ${escapeHtmlSimple(a.at.slice(0, 10))}${a.memo ? ` · ${escapeHtmlSimple(a.memo)}` : ''} (누르면 회수)">✔</button></td>`;
+        })
+        .join('');
+      return `<tr><td class="bm-name">${s.number} ${escapeHtmlSimple(s.name)}</td>${cells}<td><b>${n}</b></td></tr>`;
+    })
+    .join('');
+  m.innerHTML = data.badges.length
+    ? `<div style="overflow-x:auto;"><table class="badge-matrix-table"><thead><tr><th>학생</th>${head}<th>합계</th></tr></thead><tbody>${rows}</tbody></table></div>`
+    : '';
+}
+
+function bindBadgeEvents() {
+  const $v = (id) => document.getElementById(id);
+  const say = (t) => {
+    const el = $v('badge-status');
+    if (el) el.textContent = t;
+  };
+  const catSel = $v('badge-cat');
+  if (catSel) catSel.innerHTML = BADGE_CATS.map((c) => `<option value="${c.name}">${c.icon} ${c.name}</option>`).join('');
+  const clearForm = () => {
+    badgeEditId = '';
+    ['badge-emoji', 'badge-name', 'badge-desc'].forEach((id) => ($v(id).value = ''));
+    $v('badge-bonus').value = '0';
+    $v('badge-goal').checked = false;
+  };
+  clearForm();
+
+  // 출결 화면: 학생 여러 명 선택 → 배지 주기
+  $v('btn-badge-mode')?.addEventListener('click', () => {
+    if (badgePickMode) return exitBadgePickMode();
+    if (!coinEnabled()) return showToast('⚠️ 구글 시트 연동(URL·토큰·자동 전송 사용)을 먼저 켜 주세요.');
+    badgePickMode = true;
+    badgePickSet.clear();
+    renderBadgePickBar();
+    renderAttendanceTab();
+    pullBadges();
+    showToast('🏅 배지를 줄 학생 카드를 누르세요. (출결은 바뀌지 않아요)');
+  });
+  $v('btn-badge-open')?.addEventListener('click', openBadgeAwardModal);
+  $v('btn-badge-all')?.addEventListener('click', () => {
+    const cls = getCurrentClass();
+    if (!cls) return;
+    cls.students.forEach((s) => badgePickSet.add(s.id));
+    renderAttendanceTab();
+    renderBadgePickBar();
+  });
+  $v('btn-badge-none')?.addEventListener('click', () => {
+    badgePickSet.clear();
+    renderAttendanceTab();
+    renderBadgePickBar();
+  });
+
+  // 설정 탭: 정의 편집
+  $v('btn-badge-clear')?.addEventListener('click', () => {
+    clearForm();
+    say('');
+  });
+  $v('btn-badge-save')?.addEventListener('click', async () => {
+    if (!coinEnabled()) return say('⚠️ 구글 시트 연동(URL·토큰·자동 전송 사용)을 먼저 켜 주세요.');
+    say('저장하는 중…');
+    try {
+      await studentSheetCall({
+        action: 'teacher_badge_save',
+        id: badgeEditId,
+        name: $v('badge-name').value,
+        emoji: $v('badge-emoji').value,
+        desc: $v('badge-desc').value,
+        category: $v('badge-cat').value,
+        bonus: Number($v('badge-bonus').value) || 0,
+        goal: $v('badge-goal').checked
+      });
+      clearForm();
+      say('✔ 저장했습니다.');
+      badgePullBusy = false;
+      pullBadges();
+    } catch (e) {
+      say(`⚠️ ${e.message}`);
+    }
+  });
+  $v('badge-list')?.addEventListener('change', async (e) => {
+    const cb = e.target.closest('[data-badge-goal]');
+    if (!cb) return;
+    try {
+      await studentSheetCall({ action: 'teacher_badge_goal', id: cb.dataset.badgeGoal, goal: cb.checked });
+      say(cb.checked ? '✔ 목표 공개: 학생이 못 받은 배지를 회색으로 볼 수 있어요.' : '✔ 목표 비공개: 받기 전까지 학생에게 안 보여요.');
+      badgePullBusy = false;
+      pullBadges();
+    } catch (err) {
+      cb.checked = !cb.checked;
+      say(`⚠️ ${err.message}`);
+    }
+  });
+  $v('badge-list')?.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-badge-act]');
+    if (!b) return;
+    const data = badgeDataOf(getCurrentClass());
+    const d = data && data.badges.find((x) => x.id === b.dataset.id);
+    if (!d) return;
+    if (b.dataset.badgeAct === 'edit') {
+      badgeEditId = d.id;
+      $v('badge-emoji').value = d.emoji;
+      $v('badge-name').value = d.name;
+      $v('badge-desc').value = d.desc;
+      $v('badge-cat').value = d.category;
+      $v('badge-bonus').value = d.bonus;
+      $v('badge-goal').checked = d.goal;
+      say(`'${d.name}' 수정 중 — 고친 뒤 '배지 저장'을 누르세요.`);
+    } else {
+      openConfirmModal({
+        icon: '🗑️',
+        title: `'${d.name}' 배지를 삭제할까요?`,
+        desc: '배지 목록에서 사라지고, 이미 받은 학생의 화면에서도 이 배지가 보이지 않게 됩니다. (수여 기록 줄은 시트에 남습니다)',
+        okText: '삭제',
+        onConfirm: async () => {
+          try {
+            await studentSheetCall({ action: 'teacher_badge_delete', id: d.id });
+            say('✔ 삭제했습니다.');
+            badgePullBusy = false;
+            pullBadges();
+          } catch (err) {
+            say(`⚠️ ${err.message}`);
+          }
+        }
+      });
+    }
+  });
+  // 현황표 ✔ 누르면 회수(보너스 코인이 있으면 환수 여부를 한 번 더 묻는다)
+  $v('badge-matrix')?.addEventListener('click', (e) => {
+    const c = e.target.closest('[data-revoke-num]');
+    if (!c) return;
+    const cls = getCurrentClass();
+    const data = badgeDataOf(cls);
+    const num = Number(c.dataset.revokeNum);
+    const d = data && data.badges.find((x) => x.id === c.dataset.revokeId);
+    const std = cls && cls.students.find((s) => s.number === num);
+    if (!d || !std) return;
+    openConfirmModal({
+      icon: '↩️',
+      title: `${num}번 ${std.name}의 '${d.name}' 배지를 회수할까요?`,
+      desc: '학생 화면에서 이 배지가 사라집니다. 나중에 다시 줄 수 있어요.',
+      okText: '회수',
+      onConfirm: async () => {
+        let clawback = false;
+        if (d.bonus > 0) clawback = window.confirm(`이 배지로 받은 보너스 코인(${d.bonus}개)도 함께 환수할까요?\n확인 = 환수, 취소 = 코인은 그대로`);
+        try {
+          const r = await studentSheetCall({ action: 'teacher_badge_revoke', cls: studentClassKey(cls), number: num, badgeId: d.id, clawback });
+          say(`✔ ${num}번 '${r.name}' 배지를 회수했어요.${r.clawed ? ` (코인 −${r.clawed})` : ''}`);
+          badgePullBusy = false;
+          pullBadges();
+          if (r.clawed) {
+            coinPullBusy = false;
+            pullCoins();
+          }
+        } catch (err) {
+          say(`⚠️ ${err.message}`);
+        }
+      }
+    });
+  });
+  renderBadgePanel();
+  renderBadgePickBar();
+}
+
 function renderStudentRequests(requests) {
   const box = document.getElementById('student-requests');
   if (!box) return;
@@ -1780,6 +2151,7 @@ function bindSettingsTransferEvents() {
   bindStudentQrEvents();
   bindCoinEvents();
   bindSnackEvents();
+  bindBadgeEvents();
   bindNewYearEvents();
   const box = document.getElementById('transfer-code');
   const msg = document.getElementById('transfer-status');
@@ -4896,6 +5268,7 @@ function renderAll() {
   renderSettingsTab();
   renderLeagueTab();
   renderCoinPanel();
+  renderBadgePanel();
 }
 
 function requestDeleteClass(classId) {
@@ -5111,6 +5484,12 @@ function bindTeacherEvents() {
   const attendanceGrid = document.getElementById('attendance-grid');
   attendanceGrid.addEventListener('click', (e) => {
     if (e.target.closest('.patient-note-input')) return;
+    if (badgePickMode) {
+      // 배지 선택 모드: 카드를 누르면 선택만 바뀌고 출결은 그대로
+      const pickCard = e.target.closest('.student-card');
+      if (pickCard) toggleBadgePick(pickCard.dataset.id);
+      return;
+    }
     const avatarTrigger = e.target.closest('[data-avatar-id]');
     if (avatarTrigger) {
       e.stopPropagation();

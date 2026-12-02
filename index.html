@@ -111,6 +111,17 @@
                 <strong id="summary-equip-helpers">미지정</strong>
               </div>
             </div>
+
+            <!-- 🏅 배지 주기: 학생 여러 명 선택 → 배지 수여 -->
+            <div class="badge-pick-bar">
+              <button type="button" id="btn-badge-mode" class="btn btn-outline btn-compact">🏅 배지 주기</button>
+              <span id="badge-pick-actions" hidden>
+                선택 <b id="badge-pick-count">0</b>명
+                <button type="button" id="btn-badge-open" class="btn btn-primary btn-compact" disabled>🏅 배지 고르기</button>
+                <button type="button" id="btn-badge-all" class="btn btn-outline btn-compact">전체</button>
+                <button type="button" id="btn-badge-none" class="btn btn-outline btn-compact">해제</button>
+              </span>
+            </div>
           </div>
 
           <!-- [뷰 2 컨트롤] 팀 매칭 뷰 컨트롤 (#tab1-matching-controls, 기본 hidden) -->
@@ -501,6 +512,29 @@
                 <button type="button" id="btn-refund-code" class="btn btn-outline" style="flex:1;">코드로 환불</button>
               </div>
               <p class="panel-desc" style="margin:6px 0 0; font-size:0.78rem;">※ 환불하면 코인이 돌아가고 재고도 1개 복구됩니다(같은 코드는 한 번만). 교환·환불은 모두 '코인장부'에 줄로 남습니다. 하루 한도·교환 가능 시간은 Code.gs 맨 위쪽 간식 설정 값(SNACK_DAILY_LIMIT, SNACK_TIME_LIMIT)입니다.</p>
+            </div>
+
+            <!-- 4-3e. 배지 관리 카드 -->
+            <div class="panel-card">
+              <h3>🏅 배지 관리</h3>
+              <p class="panel-desc">배지는 <strong>교사가 직접 줍니다</strong>(자동 수여 없음). 출결 화면의 '🏅 배지 주기'에서 학생 여러 명을 골라 한꺼번에 줄 수 있고, 같은 배지는 한 학생에게 한 번만 갑니다. 아래 기본 배지는 고치거나 지우고, 새 배지를 만들 수 있어요. <strong>'목표 공개'</strong>를 켠 배지는 못 받은 학생에게도 회색 실루엣으로 보이고, 그 밖의 배지는 받기 전까지 보이지 않습니다. 보너스 코인을 정하면 수여할 때 코인장부에 '배지' 줄로 기록됩니다.</p>
+              <div class="form-row-inline" style="margin-bottom:6px;">
+                <input type="text" id="badge-emoji" class="input-text" maxlength="8" placeholder="이모지" style="width:80px;">
+                <input type="text" id="badge-name" class="input-text" maxlength="20" placeholder="배지 이름" style="flex:2;">
+                <select id="badge-cat" class="input-text" style="flex:1.4;"></select>
+              </div>
+              <input type="text" id="badge-desc" class="input-text" maxlength="80" placeholder="설명 (예: 준비운동을 앞에서 이끌었어요)" style="width:100%; margin-bottom:6px;">
+              <div class="form-row-inline" style="margin-bottom:8px; align-items:center;">
+                <label style="font-size:.82rem;">보너스 코인 <input type="number" id="badge-bonus" class="input-text" min="0" max="5" value="0" style="width:64px;"></label>
+                <label style="font-size:.82rem;"><input type="checkbox" id="badge-goal"> 목표 공개</label>
+                <button type="button" id="btn-badge-save" class="btn btn-primary" style="flex:1;">배지 저장</button>
+                <button type="button" id="btn-badge-clear" class="btn btn-outline" style="flex:1;">새로 입력</button>
+              </div>
+              <p id="badge-status" class="panel-desc" style="margin:0 0 8px; font-size:0.8rem; font-weight:800;"></p>
+              <div id="badge-list"></div>
+              <div style="margin-top:12px; font-weight:800; font-size:.85rem;">학급 배지 현황 (✔를 누르면 회수)</div>
+              <div id="badge-matrix" style="margin-top:4px;"></div>
+              <p class="panel-desc" style="margin:6px 0 0; font-size:0.78rem;">※ 시트 '배지'(정의)·'배지수여'(기록)·'배지설정'(학생 대표 배지) 탭에 저장됩니다. 회수한 줄은 지워지지 않고 상태만 '회수'로 바뀝니다. 새 학년에는 시트를 새로 복사하면 배지 수여 기록도 새로 시작됩니다(배지 정의는 새 시트에서 다시 기본 목록으로 채워집니다).</p>
             </div>
 
             <!-- 4-4. 기기 간 설정 옮기기 카드 -->

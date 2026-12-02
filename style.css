@@ -3171,3 +3171,22 @@ html, body { overflow-x: hidden; }
   height: calc(100vh - var(--header-h, 76px));
   max-height: calc(100vh - var(--header-h, 76px));
 }
+
+/* ===== 배지 (3단계) ===== */
+.badge-pick-bar { display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:.85rem; font-weight:800; }
+#btn-badge-mode.active { background:#fde68a; border-color:#f59e0b; }
+.attendance-grid.badge-pick-mode .student-card { cursor:copy; }
+.student-card.badge-selected { outline:4px solid #f59e0b; outline-offset:-2px; box-shadow:0 0 0 3px rgba(245,158,11,.35); }
+.card-badges { font-size:.85rem; line-height:1; letter-spacing:1px; margin-top:2px; }
+.badge-ov { position:fixed; inset:0; z-index:99998; background:rgba(15,23,42,.55); display:flex; align-items:center; justify-content:center; padding:12px; }
+.badge-ov-box { background:#fff; border-radius:16px; padding:16px; width:min(560px,100%); max-height:92vh; overflow:auto; }
+.badge-ov-box h3 { margin:0 0 4px; }
+.badge-ov-cat { font-weight:800; font-size:.82rem; margin:10px 0 4px; }
+.badge-ov-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(110px,1fr)); gap:6px; }
+.badge-pick { display:flex; flex-direction:column; align-items:center; gap:2px; padding:8px 4px; border:2px solid #cbd5e1; border-radius:12px; background:#f8fafc; cursor:pointer; font-family:inherit; }
+.badge-pick.on { border-color:#f59e0b; background:#fffbeb; }
+.badge-pick .bp-emoji { font-size:1.6rem; } .badge-pick .bp-name { font-size:.78rem; font-weight:800; text-align:center; } .badge-pick .bp-coin { font-size:.7rem; color:#92400e; }
+.badge-matrix-table { border-collapse:collapse; font-size:.78rem; }
+.badge-matrix-table th, .badge-matrix-table td { border:1px solid #e2e8f0; padding:2px 6px; text-align:center; white-space:nowrap; }
+.badge-matrix-table .bm-name { text-align:left; }
+.badge-cell { border:0; background:#d9f2e3; color:#1b7a46; font-weight:900; border-radius:6px; cursor:pointer; padding:0 6px; }
