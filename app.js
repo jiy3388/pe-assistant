@@ -963,7 +963,6 @@ function renderAttendanceTab() {
               <span class="std-name">${escapeHtml(std.name)}</span>
               ${featuredEmojisHtml(cls, std)}
             </div>
-            <span class="status-pill">${std.attendance === '견학(환자)' ? '견학' : std.attendance}</span>
           </div>
           ${
             isPatient
