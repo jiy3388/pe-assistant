@@ -3,16 +3,18 @@
 (function () {
   const $ = (id) => document.getElementById(id);
   const q = new URLSearchParams(location.search);
-  const cls = q.get('c') || '';
-  const number = Number(q.get('n'));
-  const invite = q.get('k') || '';
+  let cls = q.get('c') || '';
+  let number = Number(q.get('n'));
+  let invite = q.get('k') || '';
   const scriptId = q.get('s') || '';
+  const snackId = q.get('snack') || ''; // 간식 교환 QR이면 값이 있음
+  const ME_KEY = 'PE_STUDENT_ME'; // 이 폰에서 개인 QR로 들어온 적이 있으면 학급·번호·초대코드를 기억(비번은 저장 안 함)
   const API = /^[\w-]+$/.test(scriptId) ? `https://script.google.com/macros/s/${scriptId}/exec` : '';
   let pin = ''; // 메모리에만 보관(저장하지 않음)
   let me = null; // { number, avatarParts, avatar, _currentBuilderStep }
 
   function show(id) {
-    ['st-error', 'st-register', 'st-login', 'st-main'].forEach((x) => ($(x).hidden = x !== id));
+    ['st-error', 'st-register', 'st-login', 'st-main', 'st-ex-login', 'st-ex-info', 'st-ex-done'].forEach((x) => ($(x).hidden = x !== id));
   }
   function say(id, text, kind) {
     const el = $(id);
@@ -49,7 +51,27 @@
     return json;
   }
 
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  async function loadCoins() {
+    try {
+      const r = await call('student_coins', { pin });
+      $('st-coin-bal').textContent = r.balance;
+      $('st-coin-list').innerHTML = r.recent.length
+        ? r.recent.map((x) => `<div>${esc(x.at.slice(5, 10))} · ${esc(x.desc)} <b>${x.coins > 0 ? '+' : ''}${x.coins}</b></div>`).join('')
+        : '아직 받은 코인이 없어요. 수업에 최선을 다해 봐요!';
+    } catch (e) {
+      /* 잔액을 못 불러와도 캐릭터 화면은 계속 쓴다 */
+    }
+  }
+
   function enterMain(data) {
+    try {
+      localStorage.setItem(ME_KEY, JSON.stringify({ c: cls, n: number, k: invite, s: scriptId }));
+    } catch (e) {
+      /* 저장이 막힌 폰이면 간식 교환 때 개인 QR을 다시 찍어야 함 */
+    }
+    loadCoins();
+    setInterval(loadCoins, 60000);
     me = {
       number,
       avatarParts: data.avatarParts && typeof data.avatarParts.face === 'number' ? data.avatarParts : getDefaultAvatarParts(number),
@@ -75,7 +97,103 @@
     });
   }
 
+  // ---- 간식 교환 (QR: student.html?snack=간식ID&s=스크립트ID) ----
+  let exchangePin = '';
+  let clockTimer = null;
+
+  function startClock(el) {
+    const tick = () => {
+      const d = new Date();
+      const p = (n) => String(n).padStart(2, '0');
+      el.textContent = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+    };
+    tick();
+    clearInterval(clockTimer);
+    clockTimer = setInterval(tick, 1000);
+  }
+
+  function exchangeInit() {
+    let me = null;
+    try {
+      me = JSON.parse(localStorage.getItem(ME_KEY) || 'null');
+    } catch (e) {
+      me = null;
+    }
+    if (!API || !me || me.s !== scriptId || !/^\d-\d{1,2}$/.test(me.c || '') || !me.n || !me.k) {
+      fail('이 폰에서 먼저 내 개인 QR(캐릭터 QR)을 한 번 찍어 들어온 뒤, 간식 QR을 다시 찍어 주세요.');
+      return;
+    }
+    cls = me.c;
+    number = Number(me.n);
+    invite = me.k;
+    $('st-ex-id').textContent = idLabel();
+    show('st-ex-login');
+  }
+
+  function renderSnackInfo(r) {
+    const s = r.snack;
+    $('st-ex-name').textContent = `🍪 ${s.name}`;
+    $('st-ex-price').textContent = s.price;
+    $('st-ex-bal').textContent = r.balance;
+    $('st-ex-today').textContent = r.todayCount;
+    $('st-ex-limit').textContent = r.dailyLimit;
+    $('st-ex-allergy').textContent = s.allergy ? `⚠ 알레르기 안내: ${s.allergy}` : '';
+    const btn = $('st-ex-do');
+    let why = '';
+    if (s.stock <= 0) why = '품절이에요.';
+    else if (!r.timeOk) why = `지금은 교환 시간이 아니에요. (${r.timeText})`;
+    else if (r.todayCount >= r.dailyLimit) why = `하루에 ${r.dailyLimit}개까지만 바꿀 수 있어요.`;
+    else if (r.balance < s.price) why = `코인이 부족해요. (${s.price - r.balance}개 더 필요)`;
+    btn.disabled = !!why;
+    btn.textContent = s.stock <= 0 ? '품절' : '교환하기';
+    say('st-ex-msg', why, 'err');
+  }
+
+  $('st-ex-login-btn').addEventListener('click', async () => {
+    const p = $('st-ex-pin').value;
+    if (!/^\d{4}$/.test(p)) return say('st-ex-login-msg', '비번은 숫자 4자리예요.', 'err');
+    say('st-ex-login-msg', '확인하는 중…');
+    try {
+      const r = await call('student_snack_info', { pin: p, snack: snackId });
+      exchangePin = p;
+      $('st-ex-pin').value = '';
+      renderSnackInfo(r);
+      show('st-ex-info');
+    } catch (e) {
+      say('st-ex-login-msg', `⚠️ ${e.message}`, 'err');
+      $('st-ex-pin').value = '';
+    }
+  });
+  $('st-ex-pin').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') $('st-ex-login-btn').click();
+  });
+
+  $('st-ex-do').addEventListener('click', async () => {
+    const btn = $('st-ex-do');
+    if (btn.disabled) return;
+    if (!window.confirm(`${$('st-ex-name').textContent.replace('🍪 ', '')}을(를) ${$('st-ex-price').textContent}코인으로 바꿀까요?`)) return;
+    btn.disabled = true; // 두 번 눌림 방지
+    say('st-ex-msg', '교환하는 중…');
+    try {
+      const r = await call('student_exchange', { pin: exchangePin, snack: snackId });
+      $('st-done-name').textContent = r.name;
+      $('st-done-price').textContent = r.price;
+      $('st-done-bal').textContent = r.balance;
+      $('st-done-code').textContent = r.code;
+      startClock($('st-done-clock'));
+      show('st-ex-done');
+    } catch (e) {
+      try {
+        renderSnackInfo(await call('student_snack_info', { pin: exchangePin, snack: snackId }));
+      } catch (e2) {
+        /* 무시 */
+      }
+      say('st-ex-msg', `⚠️ ${e.message} (결과가 불확실하면 개인 화면의 코인 내역을 확인하세요)`, 'err');
+    }
+  });
+
   async function init() {
+    if (snackId) return exchangeInit();
     if (!/^\d-\d{1,2}$/.test(cls) || !number || !invite || !API) {
       fail('QR이 올바르지 않아요. 선생님께 새 QR을 받으세요.');
       return;

@@ -52,6 +52,34 @@
       <p class="st-small">비번을 잊었다면 선생님께 말해서 초기화해 달라고 하세요.</p>
     </div>
 
+    <!-- 간식 교환: 비번 확인 -->
+    <div id="st-ex-login" class="st-card" hidden>
+      <h1>🍪 간식 바꾸기</h1>
+      <p><b id="st-ex-id"></b> · 비번을 입력해요.</p>
+      <input id="st-ex-pin" class="st-input st-pin" type="password" inputmode="numeric" maxlength="4" placeholder="비번 4자리" autocomplete="current-password">
+      <button id="st-ex-login-btn" class="st-btn" type="button">확인</button>
+      <p id="st-ex-login-msg" class="st-msg"></p>
+    </div>
+
+    <!-- 간식 교환: 간식 정보 -->
+    <div id="st-ex-info" class="st-card" hidden>
+      <h1 id="st-ex-name"></h1>
+      <p>가격 <b id="st-ex-price"></b>코인 · 내 코인 <b id="st-ex-bal"></b>개 · 오늘 바꾼 개수 <b id="st-ex-today"></b>/<span id="st-ex-limit"></span></p>
+      <p id="st-ex-allergy" style="color:#b45309;font-weight:800;"></p>
+      <button id="st-ex-do" class="st-btn" type="button">교환하기</button>
+      <p id="st-ex-msg" class="st-msg"></p>
+    </div>
+
+    <!-- 간식 교환: 완료 -->
+    <div id="st-ex-done" class="st-card" style="text-align:center;" hidden>
+      <h1>✅ 교환 완료!</h1>
+      <p style="font-size:1.1rem;"><b id="st-done-name"></b> · −<span id="st-done-price"></span>코인 · 남은 코인 <b id="st-done-bal"></b>개</p>
+      <div id="st-done-clock" style="font-size:2.2rem;font-weight:900;font-variant-numeric:tabular-nums;color:#1b7a46;"></div>
+      <div class="st-small">확인 코드</div>
+      <div id="st-done-code" style="font-size:3.2rem;font-weight:900;letter-spacing:8px;"></div>
+      <p class="st-small">이 화면을 선생님께 보여 주세요. 시계가 움직이지 않는 캡처 화면은 쓸 수 없어요.</p>
+    </div>
+
     <!-- 내 캐릭터 -->
     <div id="st-main" hidden>
       <div class="st-card">
@@ -66,11 +94,16 @@
         <p id="st-save-msg" class="st-msg"></p>
       </div>
       <div class="st-card">
+        <h1>🪙 내 건강 코인: <span id="st-coin-bal">-</span>개</h1>
+        <div id="st-coin-list" class="st-small"></div>
+      </div>
+      <div class="st-card">
         <div id="st-builder"></div>
       </div>
     </div>
   </div>
   <script src="avatar.js"></script>
+  <!-- student.js 안의 간식 교환 흐름은 같은 파일에 있음 -->
   <script src="student.js"></script>
 </body>
 </html>

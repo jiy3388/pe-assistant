@@ -1064,6 +1064,15 @@ function buildSheetSnapshot(cls) {
     period: getPeriodAt(now) || '',
     className: cls.name,
     classId: cls.id,
+    classKey: studentClassKey(cls),
+    // 건강 코인 자동 지급 대상: 오늘 출석(○)인 체육부장·교구도우미 (중복은 시트가 걸러냄)
+    coinAwards: cls.students
+      .filter((s) => s.attendance === '출석')
+      .flatMap((s) => [
+        s.isLeader ? { number: s.number, role: '체육부장' } : null,
+        s.isEquipHelper ? { number: s.number, role: '교구도우미' } : null
+      ])
+      .filter(Boolean),
     rows: [...cls.students]
       .sort((a, b) => a.number - b.number)
       .map((s) => ({
@@ -1120,6 +1129,16 @@ async function flushSheetQueue() {
       const result = await resp.json();
       if (!result || !result.ok) {
         throw new Error((result && result.error) || '시트가 요청을 거부했습니다.');
+      }
+      if (snap.coinAwards && snap.coinAwards.length > 0 && snap.classKey) {
+        // 코인 지급이 실패하면 스냅샷을 대기열에 남겨 재시도한다(시트가 중복을 막아 안전).
+        const cr = await studentSheetCall({
+          action: 'teacher_coin_auto', cls: snap.classKey, date: snap.date, period: snap.period || '', awards: snap.coinAwards
+        });
+        if (cr.granted > 0) {
+          showToast(`🪙 역할 코인 ${cr.granted}개를 지급했어요.`);
+          pullCoins();
+        }
       }
       // 전송 중 같은 학급의 새 스냅샷이 들어왔을 수 있으니 방금 보낸 것만 제거
       const now = getSheetQueue();
@@ -1328,6 +1347,10 @@ async function printStudentQrs() {
       return `<div class="qr-card"><div class="qr-card-cls">${label}</div><div class="qr-card-num">${n}번</div>${qr.createSvgTag({ cellSize: 3, margin: 2, scalable: true })}<div class="qr-card-note">폰 카메라로 찍어요 · 비번은 처음에 직접 정해요</div></div>`;
     })
     .join('');
+  showQrOverlay(`${label} · QR ${nums.length}장 (학생에게 한 장씩 나눠 주세요)`, cards);
+}
+
+function showQrOverlay(barText, cards) {
   let area = document.getElementById('qr-print-area');
   if (!area) {
     area = document.createElement('div');
@@ -1345,7 +1368,7 @@ async function printStudentQrs() {
       @media print{body>*:not(#qr-print-area){display:none!important}#qr-print-area{position:static;padding:0}#qr-print-area .qr-bar{display:none}}`;
     document.head.appendChild(st);
   }
-  area.innerHTML = `<div class="qr-bar"><button type="button" class="btn btn-primary" id="qr-do-print">🖨️ 인쇄</button><button type="button" class="btn btn-outline" id="qr-close">닫기</button><span style="align-self:center;font-weight:800;">${label} · QR ${nums.length}장 (학생에게 한 장씩 나눠 주세요)</span></div><div class="qr-grid">${cards}</div>`;
+  area.innerHTML = `<div class="qr-bar"><button type="button" class="btn btn-primary" id="qr-do-print">🖨️ 인쇄</button><button type="button" class="btn btn-outline" id="qr-close">닫기</button><span style="align-self:center;font-weight:800;">${barText}</span></div><div class="qr-grid">${cards}</div>`;
   area.style.display = 'block';
   document.getElementById('qr-do-print').onclick = () => window.print();
   document.getElementById('qr-close').onclick = () => {
@@ -1391,6 +1414,8 @@ async function autoPullStudents() {
   studentAutoPullBusy = true;
   try {
     const r = await pullStudentProfiles();
+    pullCoins();
+    pullSnacks();
     renderStudentRequests(r.requests);
     if (r.changed) showToast('📱 학생이 꾸민 캐릭터·닉네임을 반영했습니다.');
     const key = r.requests.map((x) => `${x.number}:${x.request}`).join(',');
@@ -1401,6 +1426,265 @@ async function autoPullStudents() {
   } finally {
     studentAutoPullBusy = false;
   }
+}
+
+// ----------------------------------------------------------------------------
+// 6-7. 건강 코인 (1단계: 장부와 지급)
+//  장부는 구글 시트 '코인장부' 탭(거래 줄 추가식). 앱은 잔액 합계만 가져와 보여 준다.
+//  자동 지급(체육부장·교구도우미 +1)은 시트 전송(flushSheetQueue)에 실려 가고, 수동 지급은 설정 탭 카드에서 한다.
+// ----------------------------------------------------------------------------
+const coinCache = {}; // 학급키 -> { balances, recent }
+let coinPullBusy = false;
+let coinPulledKey = '';
+
+function coinEnabled() {
+  const cfg = getSheetCfg();
+  return cfg.enabled && isValidSheetUrl(cfg.url) && Boolean(cfg.token);
+}
+
+async function pullCoins() {
+  const cls = getCurrentClass();
+  if (!cls || coinPullBusy || !coinEnabled()) return;
+  coinPullBusy = true;
+  const key = studentClassKey(cls);
+  try {
+    const r = await studentSheetCall({ action: 'teacher_coins', cls: key });
+    coinCache[key] = { balances: r.balances || {}, recent: r.recent || [] };
+    coinPulledKey = key;
+    renderCoinPanel();
+  } catch (e) {
+    /* 오프라인이면 다음 주기에 다시 */
+  } finally {
+    coinPullBusy = false;
+  }
+}
+
+function renderCoinPanel() {
+  const box = document.getElementById('coin-panel-body');
+  const cls = getCurrentClass();
+  if (!box || !cls) return;
+  const key = studentClassKey(cls);
+  if (coinEnabled() && coinPulledKey !== key && !coinPullBusy) pullCoins();
+  const sel = document.getElementById('coin-student');
+  if (sel) {
+    const cur = sel.value;
+    sel.innerHTML = [...cls.students]
+      .sort((a, b) => a.number - b.number)
+      .map((s) => `<option value="${s.number}">${s.number}번 ${escapeHtmlSimple(s.name)}</option>`)
+      .join('');
+    if (cur && [...sel.options].some((o) => o.value === cur)) sel.value = cur;
+  }
+  const data = coinCache[key];
+  const list = document.getElementById('coin-balances');
+  if (list) {
+    if (!data) {
+      list.textContent = coinEnabled() ? '잔액을 불러오는 중…' : '구글 시트 연동을 켜면 잔액이 보입니다.';
+    } else {
+      const chips = [...cls.students]
+        .sort((a, b) => a.number - b.number)
+        .map((s) => `<span style="display:inline-block;margin:2px 4px 2px 0;padding:2px 8px;border-radius:999px;background:#fff7e0;border:1px solid #f0d58a;font-size:.8rem;font-weight:800;">${s.number}번 🪙${data.balances[s.number] || 0}</span>`)
+        .join('');
+      const rec = (data.recent || [])
+        .map((x) => `<div style="font-size:.78rem;color:#475569;">${escapeHtmlSimple(x.at.slice(5, 16))} · ${x.number}번 · ${escapeHtmlSimple(x.kind)} ${x.coins > 0 ? '+' : ''}${x.coins} · ${escapeHtmlSimple(x.desc)}</div>`)
+        .join('');
+      list.innerHTML = chips + (rec ? `<div style="margin-top:8px;font-weight:800;font-size:.8rem;">최근 내역</div>${rec}` : '');
+    }
+  }
+}
+
+function bindCoinEvents() {
+  const say = (t) => {
+    const el = document.getElementById('coin-status');
+    if (el) el.textContent = t;
+  };
+  document.querySelectorAll('[data-coin-amount]').forEach((btn) =>
+    btn.addEventListener('click', async () => {
+      const cls = getCurrentClass();
+      const num = Number(document.getElementById('coin-student')?.value);
+      if (!cls || !num) return say('⚠️ 학생을 선택해 주세요.');
+      if (!coinEnabled()) return say('⚠️ 구글 시트 연동(URL·토큰·자동 전송 사용)을 먼저 켜 주세요.');
+      const now = new Date();
+      say('지급하는 중…');
+      try {
+        const r = await studentSheetCall({
+          action: 'teacher_coin_award',
+          cls: studentClassKey(cls),
+          number: num,
+          amount: Number(btn.dataset.coinAmount),
+          reason: document.getElementById('coin-reason')?.value || '',
+          date: localDateString(now),
+          period: getPeriodAt(now) || ''
+        });
+        say(`✔ ${num}번에게 코인 ${r.granted}개를 지급했어요.${r.capped ? ' (수업당 상한 5개에 맞춰 줄였어요)' : ''}`);
+        const reasonEl = document.getElementById('coin-reason');
+        if (reasonEl) reasonEl.value = '';
+        coinPullBusy = false;
+        pullCoins();
+      } catch (e) {
+        say(`⚠️ ${e.message}`);
+      }
+    })
+  );
+  renderCoinPanel();
+}
+
+// ----------------------------------------------------------------------------
+// 6-8. 건강 코인 2단계: 간식 교환 (간식 등록·QR 인쇄·교환 내역·환불)
+//  간식은 구글 시트 '간식' 탭, 교환·환불은 '코인장부'에 줄로 남는다. 학생 쪽은 student.html?snack=ID&s=스크립트ID
+// ----------------------------------------------------------------------------
+let snackList = [];
+let snackExchanges = [];
+let snackEditId = '';
+let snackPullBusy = false;
+
+async function pullSnacks() {
+  if (snackPullBusy || !coinEnabled()) return;
+  snackPullBusy = true;
+  try {
+    const r = await studentSheetCall({ action: 'teacher_snack_list' });
+    snackList = r.snacks || [];
+    const cls = getCurrentClass();
+    if (cls) snackExchanges = (await studentSheetCall({ action: 'teacher_exchanges', cls: studentClassKey(cls) })).exchanges || [];
+    renderSnackPanel();
+  } catch (e) {
+    /* 오프라인이면 다음 주기에 다시 */
+  } finally {
+    snackPullBusy = false;
+  }
+}
+
+function renderSnackPanel() {
+  const list = document.getElementById('snack-list');
+  if (!list) return;
+  list.innerHTML = snackList.length
+    ? snackList
+        .map(
+          (s) => `<div style="display:flex;gap:6px;align-items:center;margin:4px 0;font-size:.85rem;flex-wrap:wrap;">
+        <span style="flex:1;min-width:140px;"><b>${escapeHtmlSimple(s.name)}</b> · 🪙${s.price} · ${s.stock > 0 ? `재고 ${s.stock}` : '<b style="color:#c0392b;">품절</b>'}${s.allergy ? `<br><span style="color:#64748b;font-size:.78rem;">⚠ ${escapeHtmlSimple(s.allergy)}</span>` : ''}</span>
+        <button type="button" class="btn btn-outline" data-snack-act="edit" data-id="${escapeHtmlSimple(s.id)}" style="min-height:32px;padding:0 8px;">수정</button>
+        <button type="button" class="btn btn-outline" data-snack-act="qr" data-id="${escapeHtmlSimple(s.id)}" style="min-height:32px;padding:0 8px;">QR 인쇄</button>
+        <button type="button" class="btn btn-outline" data-snack-act="del" data-id="${escapeHtmlSimple(s.id)}" style="min-height:32px;padding:0 8px;">삭제</button>
+      </div>`
+        )
+        .join('')
+    : `<div class="panel-desc">${coinEnabled() ? '등록된 간식이 없습니다.' : '구글 시트 연동을 켜면 간식을 등록할 수 있습니다.'}</div>`;
+  const ex = document.getElementById('snack-exchanges');
+  if (ex) {
+    ex.innerHTML = snackExchanges.length
+      ? snackExchanges
+          .map(
+            (x) => `<div style="display:flex;gap:6px;align-items:center;margin:3px 0;font-size:.8rem;">
+        <span style="flex:1;">${escapeHtmlSimple(x.at.slice(5, 16))} · ${x.number}번 · ${escapeHtmlSimple(x.name)} −${x.coins} · 코드 <b>${escapeHtmlSimple(x.code)}</b></span>
+        ${x.refunded ? '<span style="color:#64748b;">환불됨</span>' : `<button type="button" class="btn btn-outline" data-refund="${escapeHtmlSimple(x.code)}" style="min-height:30px;padding:0 8px;">환불</button>`}
+      </div>`
+          )
+          .join('')
+      : '<div class="panel-desc">이 학급의 교환 내역이 없습니다.</div>';
+  }
+}
+
+async function printSnackQr(snack) {
+  if (typeof qrcode !== 'function') throw new Error('QR 라이브러리를 불러오지 못했습니다.');
+  const sid = (getSheetCfg().url.match(/\/macros\/s\/([\w-]+)\/exec$/) || [])[1];
+  if (!sid) throw new Error('구글 시트 URL을 먼저 입력해 주세요.');
+  const url = `${getStudentBaseUrl()}?snack=${encodeURIComponent(snack.id)}&s=${sid}`;
+  const qr = qrcode(0, 'M');
+  qr.addData(url);
+  qr.make();
+  const card = `<div class="qr-card" style="grid-column:span 2;"><div class="qr-card-num">🍪 ${escapeHtmlSimple(snack.name)}</div><div class="qr-card-cls" style="font-size:1.1rem;font-weight:900;">🪙 ${snack.price}코인</div>${qr.createSvgTag({ cellSize: 3, margin: 2, scalable: true })}${snack.allergy ? `<div class="qr-card-note" style="font-size:.8rem;">⚠ ${escapeHtmlSimple(snack.allergy)}</div>` : ''}<div class="qr-card-note">내 폰으로 찍고 비번을 넣어요 · 하루 2개까지</div></div>`;
+  showQrOverlay(`${escapeHtmlSimple(snack.name)} 교환 QR`, card);
+}
+
+function bindSnackEvents() {
+  const say = (t) => {
+    const el = document.getElementById('snack-status');
+    if (el) el.textContent = t;
+  };
+  const $v = (id) => document.getElementById(id);
+  const clearForm = () => {
+    snackEditId = '';
+    ['snack-name', 'snack-price', 'snack-stock', 'snack-allergy'].forEach((id) => ($v(id).value = ''));
+  };
+  const refund = async (code) => {
+    say('환불하는 중…');
+    try {
+      const r = await studentSheetCall({ action: 'teacher_refund', code });
+      say(`✔ ${r.cls} ${r.number}번에게 ${r.name} 환불 (코인 +${r.refunded}, 재고 +1)`);
+      $v('refund-code').value = '';
+      coinPullBusy = false;
+      pullCoins();
+      pullSnacks();
+    } catch (e) {
+      say(`⚠️ ${e.message}`);
+    }
+  };
+  $v('btn-snack-clear')?.addEventListener('click', () => {
+    clearForm();
+    say('');
+  });
+  $v('btn-snack-save')?.addEventListener('click', async () => {
+    if (!coinEnabled()) return say('⚠️ 구글 시트 연동(URL·토큰·자동 전송 사용)을 먼저 켜 주세요.');
+    say('저장하는 중…');
+    try {
+      await studentSheetCall({
+        action: 'teacher_snack_save',
+        id: snackEditId,
+        name: $v('snack-name').value,
+        price: $v('snack-price').value,
+        stock: $v('snack-stock').value,
+        allergy: $v('snack-allergy').value
+      });
+      clearForm();
+      say('✔ 저장했습니다.');
+      pullSnacks();
+    } catch (e) {
+      say(`⚠️ ${e.message}`);
+    }
+  });
+  $v('snack-list')?.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-snack-act]');
+    if (!b) return;
+    const s = snackList.find((x) => x.id === b.dataset.id);
+    if (!s) return;
+    if (b.dataset.snackAct === 'edit') {
+      snackEditId = s.id;
+      $v('snack-name').value = s.name;
+      $v('snack-price').value = s.price;
+      $v('snack-stock').value = s.stock;
+      $v('snack-allergy').value = s.allergy;
+      say(`'${s.name}' 수정 중 — 고친 뒤 '간식 저장'을 누르세요.`);
+    } else if (b.dataset.snackAct === 'qr') {
+      printSnackQr(s).catch((err) => say(`⚠️ ${err.message}`));
+    } else if (b.dataset.snackAct === 'del') {
+      openConfirmModal({
+        icon: '🗑️',
+        title: `'${s.name}'을(를) 삭제할까요?`,
+        desc: '목록에서만 사라집니다. 이미 교환한 기록(코인장부)은 남습니다. 삭제하면 이 간식의 QR도 쓸 수 없고, 이후 환불해도 재고는 복구되지 않습니다.',
+        okText: '삭제',
+        onConfirm: async () => {
+          try {
+            await studentSheetCall({ action: 'teacher_snack_delete', id: s.id });
+            say('✔ 삭제했습니다.');
+            pullSnacks();
+          } catch (err) {
+            say(`⚠️ ${err.message}`);
+          }
+        }
+      });
+    }
+  });
+  $v('snack-exchanges')?.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-refund]');
+    if (!b) return;
+    openConfirmModal({ icon: '↩️', title: `코드 ${b.dataset.refund} 교환을 환불할까요?`, desc: '코인이 학생에게 돌아가고 재고가 1개 늘어납니다.', okText: '환불', onConfirm: () => refund(b.dataset.refund) });
+  });
+  $v('btn-refund-code')?.addEventListener('click', () => {
+    const code = $v('refund-code').value.trim();
+    if (!/^\d{6}$/.test(code)) return say('⚠️ 확인 코드 6자리를 입력해 주세요.');
+    openConfirmModal({ icon: '↩️', title: `코드 ${code} 교환을 환불할까요?`, desc: '코인이 학생에게 돌아가고 재고가 1개 늘어납니다.', okText: '환불', onConfirm: () => refund(code) });
+  });
+  renderSnackPanel();
+  setTimeout(pullSnacks, 5000);
 }
 
 function renderStudentRequests(requests) {
@@ -1494,6 +1778,8 @@ function bindStudentQrEvents() {
 
 function bindSettingsTransferEvents() {
   bindStudentQrEvents();
+  bindCoinEvents();
+  bindSnackEvents();
   bindNewYearEvents();
   const box = document.getElementById('transfer-code');
   const msg = document.getElementById('transfer-status');
@@ -4609,6 +4895,7 @@ function renderAll() {
   renderStudentPortalTab();
   renderSettingsTab();
   renderLeagueTab();
+  renderCoinPanel();
 }
 
 function requestDeleteClass(classId) {
