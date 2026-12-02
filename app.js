@@ -1793,7 +1793,17 @@ function badgeDataOf(cls) {
 
 function featuredEmojisHtml(cls, std) {
   const data = badgeDataOf(cls);
-  const ids = (data && data.featured && data.featured[std.number]) || [];
+  let ids = (data && data.featured && data.featured[std.number]) || [];
+  // 학생이 대표 배지를 안 골랐으면 최근에 받은 배지 3개를 대신 보여 준다(시트 순서 = 받은 순서)
+  if (!ids.length && data) {
+    const seen = new Set();
+    ids = (data.awards || [])
+      .filter((a) => a.number === std.number)
+      .reverse()
+      .map((a) => a.id)
+      .filter((id) => !seen.has(id) && seen.add(id))
+      .slice(0, 3);
+  }
   const html = ids
     .map((id) => (data.badges || []).find((b) => b.id === id))
     .filter(Boolean)
@@ -1810,8 +1820,8 @@ async function pullBadges() {
   try {
     const r = await studentSheetCall({ action: 'teacher_badges', cls: key });
     const next = { badges: r.badges || [], awards: r.awards || [], featured: r.featured || {} };
-    const cardsChanged = JSON.stringify([next.featured, next.badges.map((b) => b.emoji + b.name)]) !==
-      JSON.stringify(badgeCache[key] ? [badgeCache[key].featured, badgeCache[key].badges.map((b) => b.emoji + b.name)] : null);
+    const sig = (d) => JSON.stringify([d.featured, d.badges.map((b) => b.emoji + b.name), d.awards.map((a) => a.number + a.id)]);
+    const cardsChanged = !badgeCache[key] || sig(next) !== sig(badgeCache[key]);
     badgeCache[key] = next;
     badgePulledKey = key;
     renderBadgePanel();
