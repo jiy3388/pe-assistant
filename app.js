@@ -1372,11 +1372,7 @@ async function pullStudentProfiles() {
         changed = true;
       }
     }
-    if (p.nickname && std.nickname !== p.nickname && !cls.students.some((o) => o !== std && o.nickname === p.nickname)) {
-      std.nickname = p.nickname;
-      changed = true;
-    }
-    if (p.request) requests.push({ number: p.number, nickname: p.nickname, request: p.request });
+    // 닉네임은 쓰지 않는다(학생 화면에서 받지 않음). 시트의 닉네임 값은 무시하고 교사 명단의 닉네임을 그대로 둔다.
   });
   if (changed) {
     saveState(false);

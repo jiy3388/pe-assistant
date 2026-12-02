@@ -147,6 +147,12 @@ const AVATAR_STEPS_META = [
     ]
   }
 ];
+// 게임 캐릭터 만들기처럼: 얼굴형만 있는 상태에서 시작해 눈 → 코 → 입 → 머리 → 의상 → 소품 순서로 하나씩 얹는다.
+const AVATAR_STEP_ORDER = ['face', 'eyes', 'nose', 'mouth', 'hair', 'outfit', 'acc'];
+AVATAR_STEPS_META.sort((a, b) => AVATAR_STEP_ORDER.indexOf(a.key) - AVATAR_STEP_ORDER.indexOf(b.key));
+AVATAR_STEPS_META.forEach((m, i) => {
+  m.stepNum = i + 1;
+});
 const AVATAR_STEPS = AVATAR_STEPS_META;
 
 function getDefaultAvatarParts(seed = 1) {
@@ -169,7 +175,10 @@ function getDefaultAvatarParts(seed = 1) {
 /**
  * 선택지 간 개성이 확연히 드러나는 고퀄리티 캐릭터 아바타 SVG 빌더 (7단계 × 5종)
  */
-function buildAvatarSvgFromParts(parts = {}) {
+function buildAvatarSvgFromParts(parts = {}, opts = {}) {
+  // opts.stage: 만드는 중일 때 AVATAR_STEP_ORDER 기준 이 단계까지만 그린다(없으면 완성 캐릭터 전체)
+  const stage = typeof opts.stage === 'number' ? opts.stage : 99;
+  const show = (key) => stage >= AVATAR_STEP_ORDER.indexOf(key);
   const f = Number(parts.face ?? 0) % 5;
   const h = Number(parts.hair ?? 0) % 5;
   const e = Number(parts.eyes ?? 0) % 5;
@@ -665,17 +674,17 @@ function buildAvatarSvgFromParts(parts = {}) {
     <circle cx="22" cy="24" r="5" fill="#ffffff" opacity="0.5"/>
     <circle cx="98" cy="26" r="7" fill="#ffffff" opacity="0.45"/>
     <circle cx="16" cy="90" r="6" fill="#ffffff" opacity="0.45"/>
-    ${backHairSvg}
-    ${outfitSvg}
-    ${neckAccSvg}
+    ${show('hair') ? backHairSvg : ''}
+    ${show('outfit') ? outfitSvg : ''}
+    ${show('acc') ? neckAccSvg : ''}
     ${earsSvg}
     ${faceShapeSvg}
     ${cheekDetailSvg}
-    ${eyesSvg}
-    ${noseSvg}
-    ${mouthSvg}
-    ${frontHairSvg}
-    ${accSvg}
+    ${show('eyes') ? eyesSvg : ''}
+    ${show('nose') ? noseSvg : ''}
+    ${show('mouth') ? mouthSvg : ''}
+    ${show('hair') ? frontHairSvg : ''}
+    ${show('acc') ? accSvg : ''}
   </svg>`;
 
   return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
@@ -720,7 +729,7 @@ function renderSequentialAvatarBuilder(containerEl, studentObj, onUpdateCallback
   const optionsHtml = currentMeta.options
     .map((opt) => {
       const previewParts = { ...studentObj.avatarParts, [currentMeta.key]: opt.idx };
-      const previewSvg = buildAvatarSvgFromParts(previewParts);
+      const previewSvg = buildAvatarSvgFromParts(previewParts, { stage: stepIndex });
       const isSelected = currentVal === opt.idx;
 
       return `
@@ -764,7 +773,12 @@ function renderSequentialAvatarBuilder(containerEl, studentObj, onUpdateCallback
     `;
   }
 
+  const liveSvg = buildAvatarSvgFromParts(studentObj.avatarParts, { stage: stepIndex });
   containerEl.innerHTML = `
+    <div class="builder-live" style="text-align:center; margin-bottom:8px;">
+      <img src="${liveSvg}" alt="지금까지 만든 캐릭터" style="width:150px; height:150px; border-radius:24px; background:#eef6ee;">
+      <div style="font-size:0.78rem; color:#64748b; font-weight:800;">지금까지 만든 모습 (${stepIndex + 1}/${totalSteps})</div>
+    </div>
     <div class="builder-step-tabs">${stepTabsHtml}</div>
     <div class="builder-step-header">
       <span class="builder-step-title">

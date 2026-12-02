@@ -56,17 +56,18 @@
       _currentBuilderStep: 0
     };
     me.avatar = buildAvatarSvgFromParts(me.avatarParts);
-    $('st-nick').textContent = data.nickname || '';
-    $('st-id').textContent = idLabel();
-    $('st-nick-req').textContent = data.request ? `닉네임 변경 요청 중: ${data.request} (선생님 승인 대기)` : '';
-    $('st-avatar').src = me.avatar;
+    $('st-nick').textContent = idLabel();
+    $('st-id').textContent = '내 캐릭터';
+    // 아직 저장한 캐릭터가 없으면 얼굴형만 있는 모습에서 시작한다.
+    const hasSaved = !!(data.avatarParts && typeof data.avatarParts.face === 'number');
+    $('st-avatar').src = hasSaved ? me.avatar : buildAvatarSvgFromParts(me.avatarParts, { stage: 0 });
     show('st-main');
     renderSequentialAvatarBuilder($('st-builder'), me, async (obj, finished) => {
-      $('st-avatar').src = obj.avatar;
       if (!finished) return;
       say('st-save-msg', '저장하는 중…');
       try {
         await call('student_save', { pin, avatarParts: obj.avatarParts });
+        $('st-avatar').src = obj.avatar;
         say('st-save-msg', '✔ 저장했어요! 선생님 화면에 곧 보여요.', 'ok');
       } catch (e) {
         say('st-save-msg', `⚠️ ${e.message}`, 'err');
@@ -90,17 +91,15 @@
   }
 
   $('st-reg-btn').addEventListener('click', async () => {
-    const nick = $('st-reg-nick').value.trim();
     const p1 = $('st-reg-pin').value;
     const p2 = $('st-reg-pin2').value;
-    if (nick.length < 2) return say('st-reg-msg', '닉네임을 2자 이상 적어 주세요.', 'err');
     if (!/^\d{4}$/.test(p1)) return say('st-reg-msg', '비번은 숫자 4자리예요.', 'err');
     if (p1 !== p2) return say('st-reg-msg', '비번 두 개가 달라요.', 'err');
     say('st-reg-msg', '만드는 중…');
     try {
-      const data = await call('student_register', { pin: p1, nickname: nick });
+      const data = await call('student_register', { pin: p1, nickname: `${number}번` });
       pin = p1;
-      enterMain({ nickname: data.nickname, avatarParts: data.avatarParts, request: '' });
+      enterMain({ avatarParts: data.avatarParts });
     } catch (e) {
       say('st-reg-msg', `⚠️ ${e.message}`, 'err');
     }
@@ -122,20 +121,6 @@
   });
   $('st-login-pin').addEventListener('keydown', (e) => {
     if (e.key === 'Enter') $('st-login-btn').click();
-  });
-
-  $('st-newnick-btn').addEventListener('click', async () => {
-    const nick = $('st-newnick').value.trim();
-    if (nick.length < 2) return say('st-newnick-msg', '닉네임을 2자 이상 적어 주세요.', 'err');
-    say('st-newnick-msg', '보내는 중…');
-    try {
-      const data = await call('student_nick_request', { pin, newNick: nick });
-      say('st-newnick-msg', '✔ 요청을 보냈어요. 선생님이 승인하면 바뀌어요.', 'ok');
-      $('st-nick-req').textContent = `닉네임 변경 요청 중: ${data.request} (선생님 승인 대기)`;
-      $('st-newnick').value = '';
-    } catch (e) {
-      say('st-newnick-msg', `⚠️ ${e.message}`, 'err');
-    }
   });
 
   init();
